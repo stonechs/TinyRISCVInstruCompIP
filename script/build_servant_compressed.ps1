@@ -38,6 +38,12 @@ if (-not $tclText.Contains($gwJtagTclLine)) {
     if (-not $tclText.Contains($anchor)) { throw 'Could not find synthesis command in Gowin Tcl' }
     $tclText = $tclText.Replace($anchor, "$gwJtagTclLine`n$anchor")
 }
+$bitSecurityOption = 'set_option -bit_security 0'
+if ($tclText -notmatch '(?m)^set_option -bit_security 0$') {
+    $anchor = 'run pnr'
+    if (-not $tclText.Contains($anchor)) { throw 'Could not find P&R command in Gowin Tcl' }
+    $tclText = $tclText.Replace($anchor, "$bitSecurityOption`n$anchor")
+}
 [IO.File]::WriteAllText($tclPath, $tclText, [Text.UTF8Encoding]::new($false))
 
 $env:PATH = (Split-Path -Parent $gwSh) + ';' + $env:PATH

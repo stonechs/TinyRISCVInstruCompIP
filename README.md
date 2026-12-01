@@ -13,7 +13,7 @@
 
 已集成单核、1-bit SERV；USER1 JTAG 采用同步系统时钟采样。16 KiB 共享 RAM 由 JTAG 装入压缩流，RESUME 后解码器接管 RAM，将指令展开到低 8 KiB，目标区同时作为最近 16 条指令的历史参考；压缩流默认放在高 8 KiB，地址均可由 RTL 参数配置。解码到头部状态下的 `8'hFF` 后才释放 SERV。系统仿真现已用真实编译的 Dhrystone 2.1 RV32I `.text` 验证完整逐字解压。方案和当前实现状态见 `Docs/16指令差分字节流解码方案.md`、`Docs/Dhrystone解压仿真.md` 与 `Docs/project_status.md`。
 
-当前仿真、Tang Nano 4K Gowin 综合和布局布线均已通过；尚未进行实板验证。构建资源和限制见 `Docs/environment.md`。
+当前仿真、Tang Nano 4K Gowin 综合/布局布线及 Dhrystone 2.1 实板解压和自检均已通过。板测范围、证据和剩余限制见 `Docs/environment.md` 与 `Docs/Dhrystone解压仿真.md`。
 
 ## 验证环境入口
 

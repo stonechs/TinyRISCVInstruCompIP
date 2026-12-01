@@ -34,7 +34,15 @@
 
 脚本会编译 Dhrystone、提取 `.text`、产生 Delta16 RAM 初始化字，再运行单核 1-bit SERV 系统 testbench。testbench 用 loader 总线将编码流写进 `0x2000` 源区，触发 RESUME，等待解压完成和 CPU reset 释放，最后将目标区全部 606 words 与原始 `.text` 逐 word 比对。结果：`PASS: Dhrystone RV32I image decompressed byte-for-byte (606 words)`。
 
-这项结果验证的是编译后的 Dhrystone 指令/常量映像通过 loader 接口和硬件解压器后逐字还原。它没有运行完整 20,000 次基准循环、没有验证 Dhrystone 自检结果，也不是实板测试。
+仿真只验证编译后的 Dhrystone 指令/常量映像通过 loader 接口和硬件解压器后逐字还原；仿真没有运行完整 Dhrystone 循环。随后已在 Tang Nano 4K 实板运行完整程序，结果如下。
+
+## Tang Nano 4K 实板验证
+
+日期：2026-12-01。目标器件 `GW1NSR-LV4CQN48PC6/I5`，Gowin USB Debugger 通道 0。先用 Gowin Programmer 执行 SRAM Program and Verify，工具返回 `Verify success`；位流 `SecurityBit: OFF`，SHA-256 `06BE6789E9B6080063328AE5E8B552CD71A21D3ADD8A33F1B34AFD168673BE9E`。构建脚本通过在 P&R 前执行 `set_option -bit_security 0` 产生该位流。
+
+USER1 下载 `dhrystone.delta16.bin` 到 SERV RAM `0x2000..0x26DF`（1,760 bytes / 440 words），loader 读回 440 words 与文件完全一致并发出 RESUME。SERV 完成解压后执行了 Dhrystone 2.1 的 20,000 次循环。随后通过 USER1 暂停 CPU 并读取结果 mailbox `0x3FFC`：返回 `0xA0290B08`，最高位通过标志为 1；低 31 位 cycle 数为 539,560,712。检查后恢复 SERV。该 cycle 数按系统配置时钟 27 MHz 折算约 19.984 秒，但板上实际系统时钟未独立测量，因此该时间是名义值。
+
+本次只配置 FPGA SRAM 并写 SERV 片上 RAM，未写 Flash。可复查日志在忽略目录 `build/tangnano4k_dhrystone_program.log` 和 `build/tangnano4k_dhrystone_load.log`。物理 TCK 未测量；Gowin 的 `TA1132` 时钟识别警告仍待时序约束审查。
 
 ## 可复现产物
 
