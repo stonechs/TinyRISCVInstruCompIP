@@ -32,4 +32,4 @@
 
 ## 仓库状态
 
-本地仓库已初始化为 `main`；当前工作尚无提交。验证和差异复核完成后可形成首个本地提交。未进行远程 push。
+本地仓库位于 `main`；集成及第三方快照首个提交为 `f91cfd3`（`Integrate compressed boot with single-bit SERV`）。状态页随后单独更新；未进行远程 push，实板验证仍待执行。
