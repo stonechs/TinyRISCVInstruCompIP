@@ -1,5 +1,9 @@
 param(
-    [string]$OutputDir = 'build\servant_compressed_system_test_manual'
+    [string]$OutputDir = 'build\servant_compressed_system_test_manual',
+    [string]$CompressedHex,
+    [string]$ExpectedHex,
+    [int]$CompressedWords = 0,
+    [int]$ExpectedWords = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,7 +81,22 @@ int main(int argc, char** argv) {
     if ($LASTEXITCODE -ne 0) { throw "C++ compilation failed: $LASTEXITCODE" }
 
     $sim = $exe
-    & $sim
+    $simArgs = @()
+    if ($CompressedHex -or $ExpectedHex -or $CompressedWords -or $ExpectedWords) {
+        if (-not $CompressedHex -or -not $ExpectedHex -or
+            $CompressedWords -lt 1 -or $ExpectedWords -lt 1) {
+            throw 'CompressedHex, ExpectedHex, CompressedWords, and ExpectedWords must be supplied together'
+        }
+        $compressedPath = ([IO.Path]::GetFullPath($CompressedHex)).Replace('\', '/')
+        $expectedPath = ([IO.Path]::GetFullPath($ExpectedHex)).Replace('\', '/')
+        $simArgs = @(
+            "+compressed_hex=$compressedPath",
+            "+expected_hex=$expectedPath",
+            "+compressed_words=$CompressedWords",
+            "+expected_words=$ExpectedWords"
+        )
+    }
+    & $sim @simArgs
     if ($LASTEXITCODE -ne 0) { throw "Integrated SERV simulation failed: $LASTEXITCODE" }
 } finally {
     Pop-Location

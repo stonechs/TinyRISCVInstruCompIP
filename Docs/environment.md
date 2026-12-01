@@ -10,6 +10,7 @@
 | FuseSoC | 2.4.7，`%APPDATA%\Python\Python312\Scripts\fusesoc.exe` | SERV core setup |
 | Verilator | 5.055 devel，oss-cad-suite | 解压器、SERV 集成、同步 USER1 JTAG 仿真 |
 | C++ 编译器 | oss-cad-suite 随附 MinGW g++ 16.2.0 | Verilator 仿真模型编译 |
+| xPack RISC-V GCC | 15.2.0-1，`%APPDATA%\xPacks\riscv-none-elf-gcc\xpack-riscv-none-elf-gcc-15.2.0-1\bin` | Dhrystone 2.1 RV32I/Zicsr 固件编译 |
 | Gowin | V1.9.11.03 Education，`C:\Gowin\Gowin_V1.9.11.03_Education_x64` | Tang Nano 4K 综合、布局布线、SRAM 位流生成 |
 
 以上 Verilator 和 Gowin 工具已用于本轮仿真及器件构建；Tang Nano 4K 板卡连接和实板行为尚未核验。本轮没有安装或修改系统配置。
@@ -44,8 +45,18 @@ $fusesoc = "$env:APPDATA\Python\Python312\Scripts\fusesoc.exe"
 .\script\build_servant_compressed.ps1
 ```
 
-三项 Verilator 测试通过：差分 seed/替换/结束符；JTAG 装载写入后检测 RESUME 并完成 SERV 启动；同步 USER1 TCK 采样、HOLD 和 RAM continuation 读回。系统仿真里的下载侧通过 loader Wishbone 接口驱动，USER1 TAP 同步逻辑由单独的同步 JTAG 测试覆盖；尚无把物理 JTAG TAP 与解压系统放在同一个仿真 testbench 的端到端测试。
+Verilator 测试通过：差分 seed/替换/结束符；JTAG loader 总线装入后检测 RESUME 并完成 SERV 启动；同步 USER1 TCK 采样、HOLD 和 RAM continuation 读回；实际编译的 Dhrystone RV32I `.text` 通过 loader 总线装入后完整解压，606 个目标 word 逐项一致。系统 testbench 模拟 loader Wishbone 总线；USER1 TAP 同步逻辑由单独的同步 JTAG testbench 覆盖，尚无将物理 JTAG TAP 和解压系统放进同一个 testbench 的端到端测试。
 
 Gowin 对器件 `GW1NSR-LV4CQN48PC6/I5` 的综合与 P&R 成功，工具版本 V1.9.11.03 Education。报告资源：867 LUT、144 ALU、592 FF、682 CLS、9/10 BSRAM（8 SP + 1 SDPB）、7 I/O。输出 `build/stonechs_compip_servant_compressed_0.1.0/tangnano4k_compressed/impl/pnr/project.fs` 为 1,773,017 bytes，SHA-256 `07FC1D82660A346353D0A55740650F6B66CC13AAC62D694CDD9B832CE3561039`。P&R 日志有 `TA1132`：`tck_pad_i` 被判为时钟但没有创建 clock object；系统时钟约束为 27 MHz。不能据此声称外部 TCK 时序签核或实板通过。位流没有下载到 FPGA。
 
 机器全局 FuseSoC 配置会扫描到额外的 `D:\2026work\FPGASERV` core；项目命令应继续使用根目录 `fusesoc.conf` 隔离 cores root。
+
+## Dhrystone 2.1 RV32I 实际代码流
+
+运行以下 PowerShell 命令即可在本机重新编译、编码并仿真。脚本从 `D:\2026work\FPGASERV\build\dhrystone_rv32i_width1_compare_20261129` 复制 Dhrystone 源码/链接输入到本工程 `build/` 后编译；原 FPGASERV 目录只读。xPack `riscv-none-elf-gcc 15.2.0-1` 的核心 flags：`-std=gnu89 -DTIME -DDHRY_ITERS=20000 -O3 -ffreestanding -fno-builtin -fno-common -fno-strict-aliasing -march=rv32i_zicsr -mabi=ilp32 -nostdlib -nostartfiles -Wl,--no-relax`。`readelf -A` 实测 ISA 属性为 `rv32i2p1_zicsr2p0`，没有 C 扩展。
+
+```powershell
+.\script\test_dhrystone_servant_compressed.ps1
+```
+
+从 ELF `.text` 导出 2,423 字节（包含链接在 `.text` 中的只读常量），按 32-bit 指令流补齐为 2,424 字节。最近 16 条历史差分流含 seed 和 `FF` 结束符共 1,759 字节；按 RAM word 打包为 1,760 字节，含终止符和末尾对齐后比 word-padded `.text` 少 27.39%。系统 testbench 经 loader 总线装载后逐 word 比较全部 606 个解压字并通过。Dhrystone 程序没有在仿真中运行到 20,000 次结束/自检，所以这是代码流解压验证，不是基准跑分或实板验证。完整输入、参数、SHA-256 和限制见 `Docs/Dhrystone解压仿真.md`；所有生成物和日志均在忽略目录 `build/dhrystone_servant_compressed/`。
