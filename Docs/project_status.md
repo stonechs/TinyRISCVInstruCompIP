@@ -32,4 +32,4 @@
 
 ## 仓库状态
 
-本地仓库位于 `main`；SERV 集成基线为 `f91cfd3`，状态页更新提交为 `4c11b58`，Dhrystone 实际代码流验证提交为 `00c73e0`。本轮板测及构建修正待提交；未进行远程 push。
+本地仓库位于 `main`；SERV 集成基线为 `f91cfd3`，Dhrystone 实际代码流验证提交为 `00c73e0`，Tang Nano 4K 实板验证和 SRAM 位流构建修正提交为 `fe43784`。未进行远程 push。
