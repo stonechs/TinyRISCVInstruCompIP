@@ -1,0 +1,10 @@
+# Project-generated output
+/build/
+/dist/
+**/build/
+**/dist/
+**/__pycache__/
+**/*.pyc
+**/*.vcd
+**/*.fst
+**/*.log

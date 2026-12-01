@@ -1,0 +1,32 @@
+CAPI=2:
+
+name : stonechs:compip:servant_compressed:0.1.0
+description : Single-bit SERV with synchronized USER1 JTAG and boot-time instruction decompression
+license : ISC
+
+filesets:
+  integration:
+    files:
+      - SRC/delta16_ram_decompressor.v
+      - SRC/servant_compressed_system.v
+      - SRC/servant_tangnano4k_compressed.v
+      - 3part/GoWinJtagLoader/servant/gw_jtag_user1_word_loader.v
+      - 3part/GoWinJtagLoader/servant/jtag_user1_word_loader_sync_ip.v
+      - 3part/GoWinJtagLoader/data/tangnano4k.cst : {file_type : CST}
+      - 3part/GoWinJtagLoader/data/tangnano4k.sdc : {file_type : SDC}
+    file_type : verilogSource
+    depend :
+      - award-winning:serv:servant:1.4.0
+      - stonechs:serv:jtag_user1_word_loader:0.1.0
+
+targets:
+  default:
+    filesets : [integration]
+
+  tangnano4k_compressed:
+    description : Tang Nano 4K single-bit SERV, synchronous JTAG, compressed boot image
+    filesets : [integration]
+    flow : gowin
+    flow_options:
+      part : GW1NSR-LV4CQN48PC6/I5
+    toplevel : servant_tangnano4k_compressed

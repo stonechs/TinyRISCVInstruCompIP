@@ -1,0 +1,18 @@
+CAPI=2:
+
+name : stonechs:serv:jtag_user1_word_loader:0.1.0
+description: PHY-independent minimal 33-bit USER1 RAM loader with Wishbone master interface
+license: ISC
+
+filesets:
+  rtl:
+    files:
+      - servant/jtag_user1_word_loader_core.v
+      - servant/jtag_user1_word_loader_ram.v
+      - servant/jtag_user1_word_loader_ip.v
+    file_type: verilogSource
+
+targets:
+  default:
+    filesets: [rtl]
+    toplevel: jtag_user1_word_loader_ip
