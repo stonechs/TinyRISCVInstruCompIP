@@ -33,7 +33,10 @@ module delta16_ram_decompressor_tb;
         .TARGET_LIMIT_ADDR(32'h0000_2000)
     ) dut (
         .clk(clk), .rst(rst), .start(start), .busy(busy),
+        .cfg_src_we(1'b0), .cfg_src_addr(32'd0),
+        .cfg_dst_we(1'b0), .cfg_dst_addr(32'd0),
         .done(done), .error(error), .instruction_valid(instruction_valid),
+        .src_addr_value(), .dst_addr_value(),
         .wb_adr(wb_adr), .wb_dat(wb_dat), .wb_sel(wb_sel),
         .wb_we(wb_we), .wb_cyc(wb_cyc), .wb_rdt(wb_rdt), .wb_ack(wb_ack)
     );

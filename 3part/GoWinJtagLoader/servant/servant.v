@@ -11,7 +11,14 @@ module servant
  output wire        o_wb_mem_we,
  output wire        o_wb_mem_stb,
  input wire [31:0]  i_wb_mem_rdt,
- input wire         i_wb_mem_ack);
+ input wire         i_wb_mem_ack,
+ output wire [31:0] o_wb_compdec_adr,
+ output wire [31:0] o_wb_compdec_dat,
+ output wire [3:0]  o_wb_compdec_sel,
+ output wire        o_wb_compdec_we,
+ output wire        o_wb_compdec_stb,
+ input wire [31:0]  i_wb_compdec_rdt,
+ input wire         i_wb_compdec_ack);
 
    parameter memfile = "zephyr_hello.hex";
    parameter memsize = 8192;
@@ -24,6 +31,7 @@ module servant
    parameter external_mem = 0;
    parameter [0:0] compress = 0;
    parameter [0:0] align = compress;
+   parameter [0:0] with_compdec = 0;
 
 
 `ifdef MDU
@@ -76,7 +84,7 @@ module servant
    wire		       rf_ren;
    wire [rf_width-1:0] rf_rdata;
 
-   servant_mux servant_mux
+   servant_mux #(.with_compdec (with_compdec)) servant_mux
      (
       .i_clk (wb_clk),
       .i_rst (wb_rst & (reset_strategy != "NONE")),
@@ -97,7 +105,15 @@ module servant
       .o_wb_timer_dat (wb_timer_dat),
       .o_wb_timer_we  (wb_timer_we),
       .o_wb_timer_cyc (wb_timer_stb),
-      .i_wb_timer_rdt (wb_timer_rdt));
+      .i_wb_timer_rdt (wb_timer_rdt),
+
+      .o_wb_compdec_adr (o_wb_compdec_adr),
+      .o_wb_compdec_dat (o_wb_compdec_dat),
+      .o_wb_compdec_sel (o_wb_compdec_sel),
+      .o_wb_compdec_we  (o_wb_compdec_we),
+      .o_wb_compdec_cyc (o_wb_compdec_stb),
+      .i_wb_compdec_rdt (i_wb_compdec_rdt),
+      .i_wb_compdec_ack (i_wb_compdec_ack));
 
    assign o_wb_mem_adr = wb_mem_adr;
    assign o_wb_mem_dat = wb_mem_dat;

@@ -32,11 +32,24 @@ $fusesoc = "$env:APPDATA\Python\Python312\Scripts\fusesoc.exe"
 
 ## 单核 SERV 压缩启动集成验证
 
-当前 FuseSoC core：`stonechs:compip:servant_compressed:0.1.0`，target：`tangnano4k_compressed`。构建默认实例化一个 1-bit SERV（`SERV_WIDTH=1`），并将 `JTAG_TCK_SYNC=1`、`JTAG_TCK_DELAY_STAGES=0` 传入 Gowin USER1 loader。16 KiB RAM 分区为目标指令区 `0x0000..0x1FFF` 和压缩源区 `0x2000..0x3FFF`；构建参数允许修改基址和限址。
+本节记录历史 JTAG RESUME 自动启动版本以及当前 stage-0 软件经 MMIO 启动解压版本。当前版本已完成 Verilator 解压器单测、SERV 系统仿真、Gowin 综合/P&R 和 Tang Nano 4K SRAM 板测；两代版本的结果分别列出。
 
-集成次序：JTAG loader 在 HOLD 期间将 32-bit RAM words 写入源区；检测 HOLD 下降沿后，解压器独占 RAM，从源区逐字节解析压缩流，在目标区写入 32-bit 指令并从目标区读取最近历史；只在 HEADER 状态识别 `8'hFF` 结束，然后解除 SERV reset。JTAG PC CLI 可用 `--base-address 0x2000` 定位压缩镜像。
+FuseSoC core 为 `stonechs:compip:servant_compressed:0.1.0`，target `tangnano4k_compressed`。当前已按 stage-0/目标/源/临时栈布局重新构建，综合和 P&R 通过。
 
-本轮验证命令（2026-12-01）：
+先前基线集成次序：JTAG loader 在 HOLD 期间将 32-bit RAM words 写入源区；检测 HOLD 下降沿后，解压器独占 RAM，从源区逐字节解析压缩流，在目标区写入 32-bit 指令并从目标区读取最近历史；只在 HEADER 状态识别 `8'hFF` 结束，然后解除 SERV reset。当前目标次序改为 JTAG 分段写 stage-0/压缩流、RESUME 执行 stage-0、软件经 MMIO 启动解压；实现细节见 `Docs/16指令差分字节流解码方案.md`。
+
+当前软件启动仿真（2026-12-01）：
+
+```powershell
+.\script\test_delta16_ram_decompressor.ps1
+.\script\test_dhrystone_servant_compressed.ps1
+```
+
+两条命令均通过。第一条验证 seed、历史差分、全位图旁路和 `FF` 结束符。第二条使用 xPack GCC 15.2.0-1 重新构建 stage-0 和 Dhrystone 镜像，再由当前 SERV 系统 testbench 经 loader Wishbone 模拟装入 stage-0/压缩流并释放 CPU；stage-0 实际执行 MMIO 配置及 START，解压完成后检查目标区 `0x400` 起 606 个 Dhrystone 指令 word，逐项与原始 `.text` 一致。此仿真没有执行完整 Dhrystone 自检，也没有包含物理 USER1 TAP。Verilator RTL elaboration 有 `UNOPTPUBLIC` 提示；解压器单测有一个 unsigned 常量比较提示。C++ 编译有 WinLibs/Verilator 头文件属性及宏重定义提示，均未阻止仿真通过。
+
+当前系统仿真已暴露此前集成源码的一个 elaboration 错误：`with_compdec` 是 `servant_mux` 参数，不能作为端口连接。已改为在实例参数列表传递；修正后软件启动系统仿真通过。
+
+以下验证命令及结果为 2026-12-01 自动启动基线历史记录：
 
 ```powershell
 .\script\test_delta16_ram_decompressor.ps1
@@ -45,20 +58,28 @@ $fusesoc = "$env:APPDATA\Python\Python312\Scripts\fusesoc.exe"
 .\script\build_servant_compressed.ps1
 ```
 
-Verilator 测试通过：差分 seed/替换/结束符；JTAG loader 总线装入后检测 RESUME 并完成 SERV 启动；同步 USER1 TCK 采样、HOLD 和 RAM continuation 读回；实际编译的 Dhrystone RV32I `.text` 通过 loader 总线装入后完整解压，606 个目标 word 逐项一致。系统 testbench 模拟 loader Wishbone 总线；USER1 TAP 同步逻辑由单独的同步 JTAG testbench 覆盖，尚无将物理 JTAG TAP 和解压系统放进同一个 testbench 的端到端测试。
+自动启动版本的历史 Verilator 结果：差分 seed/替换/结束符；JTAG loader 总线装入后检测 RESUME 并完成 SERV 启动；同步 USER1 TCK 采样、HOLD 和 RAM continuation 读回；实际编译的 Dhrystone RV32I `.text` 通过 loader 总线装入后完整解压，606 个目标 word 逐项一致。系统 testbench 模拟 loader Wishbone 总线；USER1 TAP 同步逻辑由单独的同步 JTAG testbench 覆盖，尚无将物理 JTAG TAP 和解压系统放进同一个 testbench 的端到端测试。
 
-Gowin 对器件 `GW1NSR-LV4CQN48PC6/I5` 的综合与 P&R 成功，工具版本 V1.9.11.03 Education。报告资源：867 LUT、144 ALU、592 FF、682 CLS、9/10 BSRAM（8 SP + 1 SDPB）、7 I/O。构建脚本在 `run pnr` 前设置 `set_option -bit_security 0`，以允许本板 SRAM Program and Verify。最终输出 `build/stonechs_compip_servant_compressed_0.1.0/tangnano4k_compressed/impl/pnr/project.fs` 为 1,772,984 bytes，SHA-256 `06BE6789E9B6080063328AE5E8B552CD71A21D3ADD8A33F1B34AFD168673BE9E`，头部确认 `SecurityBit: OFF`。P&R 日志仍有 `TA1132`：`tck_pad_i` 被判为时钟但没有创建 clock object；系统时钟约束为 27 MHz。物理 TCK 未测量，不能据此声称外部 TCK 时序签核。
+旧自动启动版本对器件 `GW1NSR-LV4CQN48PC6/I5` 的 P&R 资源为 867 LUT、144 ALU、592 FF、682 CLS、9/10 BSRAM（8 SP + 1 SDPB）、7 I/O；其位流 SHA-256 为 `06BE6789E9B6080063328AE5E8B552CD71A21D3ADD8A33F1B34AFD168673BE9E`。此数据仅作旧基线参考。
 
-2026-12-01 Tang Nano 4K 板测通过：Gowin Programmer 在 USB Debugger 通道 0、2.5 MHz 下对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。随后 USER1 将 Dhrystone Delta16 镜像（1,760 bytes，440 words）写入 SERV RAM `0x2000..0x26DF`，读回逐 word 一致并发出 RESUME。SERV 解压并运行 Dhrystone 2.1 的 20,000 次循环；经 USER1 暂停后从 mailbox `0x3FFC` 读到 `0xA0290B08`，最高位通过标志为 1，低 31 位 cycle 计数为 539,560,712；读取后已恢复 SERV。此次只配置 FPGA SRAM 并写入 SERV RAM，没有写 Flash。板测日志位于忽略目录 `build/tangnano4k_dhrystone_program.log`、`build/tangnano4k_dhrystone_load.log`；结果细节见 `Docs/Dhrystone解压仿真.md`。
+旧自动启动版本的 2026-12-01 Tang Nano 4K 板测通过：Gowin Programmer 在 USB Debugger 通道 0、2.5 MHz 下对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。随后 USER1 将 Dhrystone Delta16 镜像（1,760 bytes，440 words）写入 SERV RAM `0x2000..0x26DF`，读回逐 word 一致并发出 RESUME。SERV 解压并运行 Dhrystone 2.1 的 20,000 次循环；经 USER1 暂停后从 mailbox `0x3FFC` 读到 `0xA0290B08`，最高位通过标志为 1，低 31 位 cycle 计数为 539,560,712；读取后已恢复 SERV。此次只配置 FPGA SRAM 并写入 SERV RAM，没有写 Flash。该基线日志位于忽略目录 `build/tangnano4k_dhrystone_program.log`、`build/tangnano4k_dhrystone_load.log`。
+
+2026-12-01 软件启动方案 Tang Nano 4K 上板通过。Gowin V1.9.11.03 对 `GW1NSR-LV4CQN48PC6/I5` 完成综合/P&R：1,121 LUT、75 ALU、597 FF、781 CLS、9/10 BSRAM。位流为 1,772,984 bytes，SHA-256 `27DF004230162F6D8CBEF2C3201F881B600B5286F6267EAE3BE32F543EE78B84`，`SecurityBit: OFF`；`TA1132` 的 `tck_pad_i` 时钟识别提示仍在。
+
+Gowin Programmer 通道 0 对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。USER1 分段写入 stage-0（76 bytes/19 words，`0x0000..0x004B`），随后写入 Delta16 流（1,760 bytes/440 words，`0x2000..0x26DF`）；两个区段分别读回成功，第二次装载后 RESUME。等待 Dhrystone 完成后暂停 SERV 读取 mailbox `0x3FFC`，结果为 `0xA0290B08`，20,000 次自检通过；随后恢复 SERV。只改写 FPGA SRAM 和 SERV RAM，未写 Flash。日志在忽略目录 `build/software_boot/board_program.log`、`board_stage0_load.log`、`board_stream_load.log`、`board_result.log`。物理 TCK 未测量。
 
 机器全局 FuseSoC 配置会扫描到额外的 `D:\2026work\FPGASERV` core；项目命令应继续使用根目录 `fusesoc.conf` 隔离 cores root。
 
-## Dhrystone 2.1 RV32I 实际代码流
+## Dhrystone 2.1 RV32I 实际代码流（自动启动历史基线）
 
-运行以下 PowerShell 命令即可在本机重新编译、编码并仿真。脚本从 `D:\2026work\FPGASERV\build\dhrystone_rv32i_width1_compare_20261129` 复制 Dhrystone 源码/链接输入到本工程 `build/` 后编译；原 FPGASERV 目录只读。xPack `riscv-none-elf-gcc 15.2.0-1` 的核心 flags：`-std=gnu89 -DTIME -DDHRY_ITERS=20000 -O3 -ffreestanding -fno-builtin -fno-common -fno-strict-aliasing -march=rv32i_zicsr -mabi=ilp32 -nostdlib -nostartfiles -Wl,--no-relax`。`readelf -A` 实测 ISA 属性为 `rv32i2p1_zicsr2p0`，没有 C 扩展。
+以下脚本在自动启动基线下曾用于本机编译、编码并仿真；当前同名脚本已更新为软件启动流程。脚本从 `D:\2026work\FPGASERV\build\dhrystone_rv32i_width1_compare_20261129` 复制 Dhrystone 源码/链接输入到本工程 `build/` 后编译；原 FPGASERV 目录只读。xPack `riscv-none-elf-gcc 15.2.0-1` 的核心 flags：`-std=gnu89 -DTIME -DDHRY_ITERS=20000 -O3 -ffreestanding -fno-builtin -fno-common -fno-strict-aliasing -march=rv32i_zicsr -mabi=ilp32 -nostdlib -nostartfiles -Wl,--no-relax`。`readelf -A` 实测 ISA 属性为 `rv32i2p1_zicsr2p0`，没有 C 扩展。
 
 ```powershell
 .\script\test_dhrystone_servant_compressed.ps1
 ```
 
-从 ELF `.text` 导出 2,423 字节（包含链接在 `.text` 中的只读常量），按 32-bit 指令流补齐为 2,424 字节。最近 16 条历史差分流含 seed 和 `FF` 结束符共 1,759 字节；按 RAM word 打包为 1,760 字节，含终止符和末尾对齐后比 word-padded `.text` 少 27.39%。系统 testbench 经 loader 总线装载后逐 word 比较全部 606 个解压字并通过。仿真未运行完整程序；实板运行 20,000 次并完成自检。完整输入、参数、SHA-256 和结果限制见 `Docs/Dhrystone解压仿真.md`；所有生成物和日志均在忽略目录 `build/dhrystone_servant_compressed/`。
+从 ELF `.text` 导出 2,423 字节（包含链接在 `.text` 中的只读常量），按 32-bit 指令流补齐为 2,424 字节。最近 16 条历史差分流含 seed 和 `FF` 结束符共 1,759 字节；按 RAM word 打包为 1,760 字节，含终止符和末尾对齐后比 word-padded `.text` 少 27.39%。历史系统 testbench 经 loader 总线装载后逐 word 比较全部 606 个解压字并通过。该仿真未运行完整程序；自动启动基线的实板运行 20,000 次并完成自检。当前软件启动仿真结果见本页上方。完整输入、参数、SHA-256 和结果限制见 `Docs/Dhrystone解压仿真.md`；历史生成物和日志在忽略目录 `build/dhrystone_servant_compressed/`。
+
+## 软件启动镜像构建（当前工作树）
+
+运行 `.\script\build_software_boot_images.ps1`，脚本用 xPack RISC-V GCC 15.2.0-1 编译 1 KiB 内的 stage-0，并把 Dhrystone 链接到 `0x0400` 后提取 `.text`、生成 Delta16 流。2026-12-01 构建得到 stage-0 76 B、`.text` 2,423 B、压缩 RAM 镜像 1,760 B；分别符合 1,024 B、7,168 B 和 7,936 B 分区容量。产物在忽略目录 `build/software_boot/images/`。链接器报告 flat RAM ELF 的 RWX LOAD segment 警告；镜像仍成功生成。该命令只构建软件镜像，不代表 RTL 仿真、综合或板级启动已通过。

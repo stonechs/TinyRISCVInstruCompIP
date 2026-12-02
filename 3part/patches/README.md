@@ -17,6 +17,17 @@
 - 将生成 harness 从 `eventsPending()/nextTimeSlot()` 改成 `timeInc(1)`，用于本机 Verilator 5.055。
 - 本补丁仅修测试 harness 的时间推进，不改变 JTAG RTL。
 
+### `servant/servant_mux.v` 与 `servant/servant.v`
+
+- 增加可选 `with_compdec` 外设通道。默认关闭时保留原始 `0x4...–0x7...` GPIO 映射；CompIP 集成打开后，按 `addr[31:29]` 将 `0x4...–0x5...` 留给 GPIO、`0x6...–0x7...` 路由到指令解压器 MMIO。
+- 将解压器外设地址、数据、byte select、写使能、cyc、读数据和 ack 端口从 `servant_mux` 暴露到 SoC wrapper。
+- 这是 CompIP 本地集成适配；第三方 SERV 源快照基线保持记录在 `../GoWinJtagLoader/THIRD_PARTY.md`，未修改上游历史。
+
+### `script/tangnano4k_jtag_word_loader.py`
+
+- 增加 `--no-resume`，在写入并回读一个 RAM 段后保持 SERV 停机；允许先装 stage-0，再装压缩流并由第二次调用统一 RESUME。
+- 两次装载仍各自核对写入数据；`--no-resume` 不配置 FPGA、不写 Flash。
+
 ### `script/test_tangnano4k_jtag_word_loader_cli.py`
 
 - 增加 `--base-address` 解析、4-byte 对齐和 RAM 越界的离线测试；不连接 FPGA 或修改板上 RAM。

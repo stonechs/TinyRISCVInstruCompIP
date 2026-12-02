@@ -2,12 +2,19 @@ param(
     [string]$OutputDir = 'build\servant_compressed_system_test_manual',
     [string]$CompressedHex,
     [string]$ExpectedHex,
+    [string]$Stage0Hex,
+    [int]$Stage0Words = 0,
     [int]$CompressedWords = 0,
     [int]$ExpectedWords = 0
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$requiredImageInputs = @($CompressedHex, $ExpectedHex, $Stage0Hex)
+if ($requiredImageInputs.Where({ [string]::IsNullOrWhiteSpace($_) }).Count -gt 0 -or
+    $Stage0Words -lt 1 -or $CompressedWords -lt 1 -or $ExpectedWords -lt 1) {
+    throw 'Supply Stage0Hex/Stage0Words, CompressedHex/CompressedWords, and ExpectedHex/ExpectedWords for the software-start testbench'
+}
 $outputPath = [IO.Path]::GetFullPath((Join-Path $repoRoot $OutputDir))
 $obj = Join-Path $outputPath 'verilator_obj'
 $verilatorCommand = Get-Command verilator -ErrorAction Stop
@@ -82,14 +89,17 @@ int main(int argc, char** argv) {
 
     $sim = $exe
     $simArgs = @()
-    if ($CompressedHex -or $ExpectedHex -or $CompressedWords -or $ExpectedWords) {
-        if (-not $CompressedHex -or -not $ExpectedHex -or
-            $CompressedWords -lt 1 -or $ExpectedWords -lt 1) {
-            throw 'CompressedHex, ExpectedHex, CompressedWords, and ExpectedWords must be supplied together'
+    if ($CompressedHex -or $ExpectedHex -or $Stage0Hex -or $Stage0Words -or $CompressedWords -or $ExpectedWords) {
+        if (-not $CompressedHex -or -not $ExpectedHex -or -not $Stage0Hex -or
+            $Stage0Words -lt 1 -or $CompressedWords -lt 1 -or $ExpectedWords -lt 1) {
+            throw 'CompressedHex, ExpectedHex, Stage0Hex, Stage0Words, CompressedWords, and ExpectedWords must be supplied together'
         }
+        $stage0Path = ([IO.Path]::GetFullPath($Stage0Hex)).Replace('\', '/')
         $compressedPath = ([IO.Path]::GetFullPath($CompressedHex)).Replace('\', '/')
         $expectedPath = ([IO.Path]::GetFullPath($ExpectedHex)).Replace('\', '/')
         $simArgs = @(
+            "+stage0_hex=$stage0Path",
+            "+stage0_words=$Stage0Words",
             "+compressed_hex=$compressedPath",
             "+expected_hex=$expectedPath",
             "+compressed_words=$CompressedWords",

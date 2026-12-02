@@ -72,7 +72,14 @@ module servant_jtag_ram_system
       .o_wb_mem_we (cpu_we),
       .o_wb_mem_stb (cpu_cyc),
       .i_wb_mem_rdt (cpu_rdt),
-      .i_wb_mem_ack (cpu_ack)
+      .i_wb_mem_ack (cpu_ack),
+      .o_wb_compdec_adr (),
+      .o_wb_compdec_dat (),
+      .o_wb_compdec_sel (),
+      .o_wb_compdec_we (),
+      .o_wb_compdec_stb (),
+      .i_wb_compdec_rdt (32'd0),
+      .i_wb_compdec_ack (1'b0)
    );
 
    servant_ram #(

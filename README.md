@@ -11,9 +11,9 @@
 
 ## 当前状态
 
-已集成单核、1-bit SERV；USER1 JTAG 采用同步系统时钟采样。16 KiB 共享 RAM 由 JTAG 装入压缩流，RESUME 后解码器接管 RAM，将指令展开到低 8 KiB，目标区同时作为最近 16 条指令的历史参考；压缩流默认放在高 8 KiB，地址均可由 RTL 参数配置。解码到头部状态下的 `8'hFF` 后才释放 SERV。系统仿真现已用真实编译的 Dhrystone 2.1 RV32I `.text` 验证完整逐字解压。方案和当前实现状态见 `Docs/16指令差分字节流解码方案.md`、`Docs/Dhrystone解压仿真.md` 与 `Docs/project_status.md`。
+当前工作树使用软件启动式解压：JTAG 分段装入未压缩 stage-0 和压缩流，RESUME 让 SERV 执行 stage-0，软件经 MMIO 配置地址并启动解码器。16 KiB RAM 分区为 stage-0 `0x0000..0x0400`、解压目标 `0x0400..0x2000`、压缩流 `0x2000..0x3F00`、stage-0 临时栈 `0x3F00..0x4000`；目标区仍作为最近 16 条指令的历史参考。该软件启动路径已通过 Verilator 解压器及 SERV 系统仿真、Gowin 综合/P&R 和 Tang Nano 4K SRAM 板测；Dhrystone 2.1 20,000 次自检通过。板测后仍需复核 `tck_pad_i` 时序约束。方案和状态见 `Docs/16指令差分字节流解码方案.md`、`Docs/project_status.md`；完整验证记录见 `Docs/Dhrystone解压仿真.md` 与 `Docs/environment.md`。
 
-当前仿真、Tang Nano 4K Gowin 综合/布局布线及 Dhrystone 2.1 实板解压和自检均已通过。板测范围、证据和剩余限制见 `Docs/environment.md` 与 `Docs/Dhrystone解压仿真.md`。
+此前的 JTAG RESUME 自动解压版本也有单独的仿真、综合/P&R 与板测历史记录；当前结果和旧基线已在验证文档中分开说明。
 
 ## 验证环境入口
 
@@ -21,24 +21,31 @@ SERV 环境的依赖、仿真、构建和板级操作说明见 [`3part/GoWinJtag
 
 ## 集成构建
 
-单核 1-bit SERV + 同步 USER1 JTAG + 压缩启动的本地综合/P&R 命令：
+单核 1-bit SERV + 同步 USER1 JTAG + 软件启动解压的本地综合/P&R 命令：
 
 ```powershell
 .\script\build_servant_compressed.ps1
 ```
 
-本地输入 `.bin` 下载到默认压缩源区 `0x2000` 的命令：
+构建 stage-0 和按 `0x0400` 链接的 Dhrystone 软件启动镜像：
 
 ```powershell
-python .\3part\GoWinJtagLoader\script\tangnano4k_jtag_word_loader.py .\path\image.bin --base-address 0x2000
+.\script\build_software_boot_images.ps1
 ```
 
-此命令会连接 Tang Nano 4K 并写入板上 SERV RAM；构建脚本只产生本地位流，不会自行编程 FPGA。综合/P&R 结果不等同于实板验证。
+分两次把 stage-0 与压缩流装入 SERV RAM，先保持 CPU，第二次 RESUME：
 
-Dhrystone 固件编译、16 条历史指令编码和逐字解压仿真：
+```powershell
+python .\3part\GoWinJtagLoader\script\tangnano4k_jtag_word_loader.py .\build\software_boot\images\stage0.bin --base-address 0 --no-resume
+python .\3part\GoWinJtagLoader\script\tangnano4k_jtag_word_loader.py .\build\software_boot\images\dhrystone.delta16.bin --base-address 0x2000
+```
+
+JTAG 命令会写板上 SERV RAM；不会配置 FPGA 或写 Flash。上述软件启动流程已在 Tang Nano 4K 完成 SRAM 位流配置、分段下载和 Dhrystone 自检，细节见验证记录。
+
+软件启动式 Dhrystone 解压仿真命令：
 
 ```powershell
 .\script\test_dhrystone_servant_compressed.ps1
 ```
 
-生成物写入忽略的 `build/dhrystone_servant_compressed/`。该仿真验证 loader 装载、解压完成、CPU 复位释放和整个 `.text` 写回一致；不运行完整 20,000 次 Dhrystone 跑分。
+生成物写入忽略的 `build/software_boot/`。仿真装入 stage-0 和压缩流，实际执行 stage-0 的 MMIO 启动指令，并核对完整 `.text` 解压结果；完整 20,000 次 Dhrystone 自检则已在实板上通过。

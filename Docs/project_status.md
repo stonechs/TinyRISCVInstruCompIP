@@ -11,18 +11,22 @@
 - 建立本地 Git 仓库。
 - 将 `D:\2026work\GoWinJtagLoader` 当前工作树作为源码快照导入 `3part/GoWinJtagLoader/`；快照来源、基线提交和排除项见 `3part/GoWinJtagLoader/THIRD_PARTY.md`。
 - 新增 `delta16_ram_decompressor`：字节读压缩流、按 32 位读写共享目标 RAM、用目标区保留完整解压指令并回读最近 16 条作为历史；支持 0 到 4 字节替换、全位图跳过历史读取、`8'hFF` 头部结束标记。
-- 新增 `servant_compressed_system` 和 Tang Nano 4K top：固定使用单个 SERV 实例且默认 `SERV_WIDTH=1`；JTAG 装载期间 SERV 保持复位，RESUME 后解压器独占 RAM，收到结束标记后释放 SERV。
+- 先前已验证的 `servant_compressed_system` 基线使用单个 1-bit SERV；JTAG RESUME 后自动解压，收到结束标记后再释放 SERV。2026-12-01 的 Dhrystone 板测记录对应此自动启动基线。
 - USER1 JTAG 使用 `JTAG_TCK_SYNC=1`，系统时钟域同步采样；默认同步路径不使用 TCK 延迟链。
 - 用 xPack GCC 15.2.0-1 将 Dhrystone 2.1 编译为 RV32I/Zicsr（无 C 扩展）`.text`，16 条历史差分编码；SERV 系统仿真经 loader 总线装入，并核对 606 个输出 word 与原始 `.text` 一致。
-- 2026-12-01 Tang Nano 4K 实板测试通过：已配置 SRAM 位流、USER1 下载压缩镜像、RESUME 解压并运行 Dhrystone 20,000 次；结果 mailbox `0xA0290B08` 的通过位为 1。
-- FuseSoC setup、解压器 Verilator 仿真、固定指令 SERV 集成仿真、Dhrystone 整段解压仿真、同步 USER1 JTAG Verilator 仿真和 CLI 离线测试均通过。
-- Gowin Education 1.9.11.03 对 `GW1NSR-LV4CQN48PC6/I5` 完成综合、布局布线和位流生成；资源与警告见 `Docs/environment.md`。
-- 增加 `tangnano4k_jtag_word_loader.py --base-address`，用于把压缩 bin 装入源区 `0x2000`；本地改动见 `3part/patches/README.md`。
+- 2026-12-01 Tang Nano 4K 自动启动基线实板测试通过：运行 Dhrystone 20,000 次，mailbox `0xA0290B08` 通过位为 1；结果详见旧板测记录。
+- 对齐 `Docs/16指令差分字节流解码方案.md` 与最终 RTL：补充 32 位 RAM word 缓存、参数化地址、实际总线状态和 loader/解码器/CPU 分时启动路径，并更新实板验证状态。
+- 已按确认方案切换当前工作树：SERV 软件经 MMIO 设置地址并启动解压；`0x6...–0x7...` 路由给解压器，GPIO 缩至 `0x4...–0x5...`；stage-0 与压缩流由 JTAG 分段装入；解压期间 CPU 保持状态并暂停 RAM 应答。16 KiB RAM 分区已定为 stage-0 `0x0000..0x0400`、目标 `0x0400..0x2000`、压缩源 `0x2000..0x3F00`、临时栈 `0x3F00..0x4000`。不增加软件可配置边界/长度寄存器，结束标志为 `0xFF`，固定硬件范围用于异常保护；新启动清除旧 `DONE/ERROR`，不设错误码。RTL、stage-0 汇编、Dhrystone 0x400 链接脚本、镜像构建脚本以及 JTAG CLI `--no-resume` 已写入工作树；软件镜像已由 xPack GCC 15.2.0-1 构建：stage-0 76 B、`.text` 2,423 B、压缩流 1,760 B。
+- 当前软件启动路径已通过 Verilator 解压器单测、SERV 系统仿真和 Tang Nano 4K 实板测试。系统仿真中真实 stage-0 经 MMIO 启动解压，目标区 `0x400` 起的 606 个 Dhrystone word 与原 `.text` 逐字一致；实板上 Dhrystone 20,000 次自检通过，mailbox `0x3FFC` 为 `0xA0290B08`。完整命令、位流哈希和日志见 `Docs/environment.md` 与 `Docs/Dhrystone解压仿真.md`。
+- FuseSoC setup、Verilator 解压器/SERV/Dhrystone/SYNC JTAG 仿真、Gowin 综合 P&R 和 Dhrystone 单板测试均在软件启动改动前的自动启动基线上通过；不能作为当前工作树的回归结果。
+- Gowin Education 1.9.11.03 对 `GW1NSR-LV4CQN48PC6/I5` 的综合、布局布线和位流结果对应上述自动启动基线；资源与警告见 `Docs/environment.md`。
+- 增加 `tangnano4k_jtag_word_loader.py --base-address` 和 `--no-resume`，支持分别写入 RAM 多个区段并在最后 RESUME；本地改动见 `3part/patches/README.md`。
 
 ## 尚未完成 / 限制
 
-- Gowin P&R 报告显示 867 LUT、144 ALU、592 FF、9/10 BSRAM；其中共享 16 KiB RAM 占 8 个 SP BSRAM，SERV RF 占 1 个 SDPB。当前器件只余 1 个 BSRAM。
+- 旧自动启动版本 P&R 为 867 LUT/144 ALU/592 FF；当前软件启动版本最新 P&R 为 1,121 LUT/75 ALU/597 FF、9/10 BSRAM（8 SP + 1 SDPB）。共享 16 KiB RAM 占 8 个 SP BSRAM，SERV RF 占 1 个 SDPB，当前器件仍只余 1 个 BSRAM。
 - P&R 有 `TA1132` 警告：`tck_pad_i` 被识别为 clock，但没有创建时钟对象。USER1 RTL 配置为系统时钟同步采样；虽已通过功能板测，仍需检查外部 TCK 到同步采样器的数据约束和频率裕量。
+- 当前已完成综合、布局布线和 Dhrystone 实板运行；尚未单独覆盖解压器坏地址/错误状态路径，也未完成物理 TCK 时序测量。
 - 本次仅将位流配置到 FPGA SRAM，未写 Flash；掉电后需要重新配置。
 
 ## 下一步

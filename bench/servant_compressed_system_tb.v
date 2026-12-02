@@ -22,11 +22,14 @@ module servant_compressed_system_tb;
     wire decompress_error;
     integer cycles;
     integer i;
+    integer stage0_word_count;
     integer compressed_word_count;
     integer expected_word_count;
     integer external_image;
+    reg [8*512-1:0] stage0_hex_path;
     reg [8*512-1:0] compressed_hex_path;
     reg [8*512-1:0] expected_hex_path;
+    reg [31:0] stage0_words [0:255];
     reg [31:0] compressed_words [0:2047];
     reg [31:0] expected_words [0:2047];
 
@@ -37,8 +40,8 @@ module servant_compressed_system_tb;
         .SERV_WIDTH(1),
         .SERV_COMPRESS(0),
         .SOURCE_BASE_ADDR(32'h0000_2000),
-        .SOURCE_LIMIT_ADDR(32'h0000_4000),
-        .TARGET_BASE_ADDR(32'h0000_0000),
+        .SOURCE_LIMIT_ADDR(32'h0000_3F00),
+        .TARGET_BASE_ADDR(32'h0000_0400),
         .TARGET_LIMIT_ADDR(32'h0000_2000)
     ) dut (
         .i_clk(clk), .i_rst(rst), .i_loader_mode(loader_mode),
@@ -71,16 +74,24 @@ module servant_compressed_system_tb;
 
     initial begin
         external_image = $value$plusargs("compressed_hex=%s", compressed_hex_path);
-        if (external_image != 0) begin
+        if (external_image == 0)
+            $fatal(1, "provide stage-0 and compressed software boot images through plusargs");
+        begin
+            if (!$value$plusargs("stage0_hex=%s", stage0_hex_path))
+                $fatal(1, "stage0_hex plusarg is required with compressed_hex");
+            if (!$value$plusargs("stage0_words=%d", stage0_word_count))
+                $fatal(1, "stage0_words plusarg is required with compressed_hex");
             if (!$value$plusargs("expected_hex=%s", expected_hex_path))
                 $fatal(1, "expected_hex plusarg is required with compressed_hex");
             if (!$value$plusargs("compressed_words=%d", compressed_word_count))
                 $fatal(1, "compressed_words plusarg is required with compressed_hex");
             if (!$value$plusargs("expected_words=%d", expected_word_count))
                 $fatal(1, "expected_words plusarg is required with compressed_hex");
-            if (compressed_word_count < 1 || compressed_word_count > 2048 ||
+            if (stage0_word_count < 1 || stage0_word_count > 256 ||
+                compressed_word_count < 1 || compressed_word_count > 1984 ||
                 expected_word_count < 1 || expected_word_count > 2048)
-                $fatal(1, "test image exceeds a 8 KiB RAM partition");
+                $fatal(1, "test image exceeds a configured RAM partition");
+            $readmemh(stage0_hex_path, stage0_words, 0, stage0_word_count - 1);
             $readmemh(compressed_hex_path, compressed_words, 0, compressed_word_count - 1);
             $readmemh(expected_hex_path, expected_words, 0, expected_word_count - 1);
         end
@@ -90,48 +101,30 @@ module servant_compressed_system_tb;
         loader_mode = 1'b1;
 
         if (external_image != 0) begin
-            // 将生成的真实压缩程序逐个 word 经 loader 总线装入 RAM。
+            // 按 RESUME 流程先后装入 stage-0 和压缩流，再释放 SERV。
+            for (i = 0; i < stage0_word_count; i = i + 1)
+                load_word(i * 4, stage0_words[i]);
             for (i = 0; i < compressed_word_count; i = i + 1)
                 load_word(32'h0000_2000 + (i * 4), compressed_words[i]);
-        end else begin
-            // 1-bit SERV 测试指令：ADDI x1,1；单 byte delta 到 ADDI x1,2；JAL 自循环。
-            load_word(32'h0000_2000, 32'h00100093);
-            load_word(32'h0000_2004, 32'h6F0F2004);
-            load_word(32'h0000_2008, 32'hFF000000);
         end
 
         @(negedge clk);
         loader_mode = 1'b0; // Matches the JTAG RESUME transition.
 
         cycles = 0;
-        while (!decompress_done && cycles < 100000) begin
+        while (!decompress_done && !decompress_error && cycles < 100000) begin
             @(posedge clk);
             cycles = cycles + 1;
         end
         if (!decompress_done) $fatal(1, "timeout waiting for the decompressor");
         if (decompress_error) $fatal(1, "decompressor reported an error");
-        cycles = 0;
-        while (cpu_reset && cycles < 10) begin
-            @(posedge clk);
-            cycles = cycles + 1;
-        end
-        if (cpu_reset) $fatal(1, "SERV was not released after decompression");
-        if (external_image != 0) begin
-            for (i = 0; i < expected_word_count; i = i + 1)
-                if (dut.program_ram.mem[i] !== expected_words[i])
-                    $fatal(1, "decompressed word %0d mismatch: got %08x expected %08x",
-                        i, dut.program_ram.mem[i], expected_words[i]);
-            $display("PASS: Dhrystone RV32I image decompressed byte-for-byte (%0d words)",
-                expected_word_count);
-        end else begin
-            if (dut.program_ram.mem[0] !== 32'h00100093)
-                $fatal(1, "seed instruction mismatch: %08x", dut.program_ram.mem[0]);
-            if (dut.program_ram.mem[1] !== 32'h00200093)
-                $fatal(1, "delta instruction mismatch: %08x", dut.program_ram.mem[1]);
-            if (dut.program_ram.mem[2] !== 32'h0000006F)
-                $fatal(1, "literal instruction mismatch: %08x", dut.program_ram.mem[2]);
-            $display("PASS: one-bit SERV starts after JTAG-loaded stream decompression");
-        end
+        if (cpu_reset) $fatal(1, "SERV remained reset during software-start decompression");
+        for (i = 0; i < expected_word_count; i = i + 1)
+            if (dut.program_ram.mem[256+i] !== expected_words[i])
+                $fatal(1, "decompressed word at 0x%08x mismatch: got %08x expected %08x",
+                    32'h00000400 + (i * 4), dut.program_ram.mem[256+i], expected_words[i]);
+        $display("PASS: stage-0 software-started decompression; %0d Dhrystone words match at 0x400",
+            expected_word_count);
 
         repeat (12) @(posedge clk);
         if (cpu_reset) $fatal(1, "SERV reset unexpectedly reasserted");

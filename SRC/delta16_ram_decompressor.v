@@ -12,10 +12,16 @@ module delta16_ram_decompressor #(
     input wire clk,
     input wire rst,
     input wire start,
+    input wire cfg_src_we,
+    input wire [31:0] cfg_src_addr,
+    input wire cfg_dst_we,
+    input wire [31:0] cfg_dst_addr,
     output wire busy,
     output reg done,
     output reg error,
     output reg instruction_valid,
+    output wire [31:0] src_addr_value,
+    output wire [31:0] dst_addr_value,
 
     output reg [31:0] wb_adr,
     output reg [31:0] wb_dat,
@@ -71,6 +77,8 @@ module delta16_ram_decompressor #(
         (({28'd0, source_byte[7:4]} + 32'd1) << 2);
 
     assign busy = (state != S_IDLE) && (state != S_DONE) && (state != S_ERROR);
+    assign src_addr_value = src_addr;
+    assign dst_addr_value = dst_addr;
 
     function [1:0] first_lane;
         input [3:0] mask;
@@ -109,24 +117,33 @@ module delta16_ram_decompressor #(
         end else begin
             instruction_valid <= 1'b0;
 
+            // MMIO 配置直接写入当前工作指针，不再另存一份基址寄存器。
+            if ((state == S_IDLE) || (state == S_DONE) || (state == S_ERROR)) begin
+                if (cfg_src_we) src_addr <= cfg_src_addr;
+                if (cfg_dst_we) dst_addr <= cfg_dst_addr;
+            end
+
             if (start && ((state == S_IDLE) || (state == S_DONE) ||
                           (state == S_ERROR))) begin
+                done <= 1'b0;
+                error <= 1'b0;
                 if ((SOURCE_BASE_ADDR >= SOURCE_LIMIT_ADDR) ||
                     (TARGET_BASE_ADDR >= TARGET_LIMIT_ADDR) ||
                     (SOURCE_LIMIT_ADDR > MEM_BYTES) ||
                     (TARGET_LIMIT_ADDR > MEM_BYTES) ||
-                    (TARGET_BASE_ADDR[1:0] != 2'b00) ||
+                    (src_addr < SOURCE_BASE_ADDR) ||
+                    (src_addr >= SOURCE_LIMIT_ADDR) ||
+                    (dst_addr < TARGET_BASE_ADDR) ||
+                    (dst_addr >= TARGET_LIMIT_ADDR) ||
+                    (dst_addr[1:0] != 2'b00) ||
                     ((SOURCE_BASE_ADDR < TARGET_LIMIT_ADDR) &&
                      (TARGET_BASE_ADDR < SOURCE_LIMIT_ADDR))) begin
                     state <= S_ERROR;
                     error <= 1'b1;
-                    done <= 1'b0;
                 end else begin
                     state <= S_SEED;
                     bus_kind <= BUS_SOURCE;
                     bus_return_state <= S_IDLE;
-                    src_addr <= SOURCE_BASE_ADDR;
-                    dst_addr <= TARGET_BASE_ADDR;
                     source_word_valid <= 1'b0;
                     seed_lane <= 2'd0;
                     header <= 8'd0;
@@ -134,8 +151,6 @@ module delta16_ram_decompressor #(
                     byte_lane <= 2'd0;
                     history_count <= 5'd0;
                     instruction <= 32'd0;
-                    done <= 1'b0;
-                    error <= 1'b0;
                     wb_cyc <= 1'b0;
                     wb_we <= 1'b0;
                 end

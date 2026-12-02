@@ -2,6 +2,8 @@
 
 更新日期：2026-12-01
 
+本文包含两个版本的记录：原 JTAG RESUME 自动解压基线，以及新增的 stage-0/MMIO 软件启动方案。后者的仿真和实板结果单列在“软件启动方案 Tang Nano 4K 上板验证”小节。
+
 ## 输入程序
 
 - 来源：`D:\2026work\FPGASERV\build\dhrystone_rv32i_width1_compare_20261129` 下的 Dhrystone 2.1 源文件、启动汇编和 linker script。脚本只读该目录，复制输入到 CompIP 的忽略目录 `build/dhrystone_servant_compressed/source/` 后再编译。
@@ -43,6 +45,14 @@
 USER1 下载 `dhrystone.delta16.bin` 到 SERV RAM `0x2000..0x26DF`（1,760 bytes / 440 words），loader 读回 440 words 与文件完全一致并发出 RESUME。SERV 完成解压后执行了 Dhrystone 2.1 的 20,000 次循环。随后通过 USER1 暂停 CPU 并读取结果 mailbox `0x3FFC`：返回 `0xA0290B08`，最高位通过标志为 1；低 31 位 cycle 数为 539,560,712。检查后恢复 SERV。该 cycle 数按系统配置时钟 27 MHz 折算约 19.984 秒，但板上实际系统时钟未独立测量，因此该时间是名义值。
 
 本次只配置 FPGA SRAM 并写 SERV 片上 RAM，未写 Flash。可复查日志在忽略目录 `build/tangnano4k_dhrystone_program.log` 和 `build/tangnano4k_dhrystone_load.log`。物理 TCK 未测量；Gowin 的 `TA1132` 时钟识别警告仍待时序约束审查。
+
+## 软件启动方案 Tang Nano 4K 上板验证
+
+日期：2026-12-01。目标器件 `GW1NSR-LV4CQN48PC6/I5`，USB Debugger 通道 0。当前软件启动 RTL 经 Gowin V1.9.11.03 综合/P&R 后生成位流 `build/stonechs_compip_servant_compressed_0.1.0/tangnano4k_compressed/impl/pnr/project.fs`，大小 1,772,984 bytes，SHA-256 `27DF004230162F6D8CBEF2C3201F881B600B5286F6267EAE3BE32F543EE78B84`，头部确认 `SecurityBit: OFF`。P&R 资源为 1,121 LUT、75 ALU、597 FF、781 CLS、9/10 BSRAM；日志保留 `TA1132` 的 `tck_pad_i` 时钟识别提示。
+
+Gowin Programmer 对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。USER1 先写 stage-0（76 bytes，19 words）至 `0x0000..0x004B` 并保持 SERV 停机，再写 Delta16 流（1,760 bytes，440 words）至 `0x2000..0x26DF`；两个区段分别读回成功，随后 RESUME。运行 Dhrystone 2.1 的 20,000 次循环后暂停 SERV，读取 mailbox `0x3FFC = 0xA0290B08`，最高位通过标志为 1，低 31 位 cycle 数为 539,560,712。读回后已恢复 SERV。只配置 FPGA SRAM 和写 SERV RAM，未写 Flash。物理 TCK 没有独立测量。
+
+板测日志位于忽略目录 `build/software_boot/board_program.log`、`board_stage0_load.log`、`board_stream_load.log`、`board_result.log`。本次结果验证了软件启动解压及完整 Dhrystone 自检；物理 USER1 TAP 与解压器仍未在同一个 RTL testbench 做端到端仿真。
 
 ## 可复现产物
 

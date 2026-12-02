@@ -220,6 +220,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("image", type=Path, help="raw .bin image, 1..16384 bytes")
     parser.add_argument("--base-address", type=lambda value: int(value, 0), default=0,
                         help="byte address in SERV RAM (default: 0; e.g. 0x2000 for compressed input)")
+    parser.add_argument("--no-resume", action="store_true",
+                        help="leave SERV held after loading and readback")
     parser.add_argument("--ftd2xx", type=Path, default=DEFAULT_DLL,
                         help=f"D2XX DLL path (default: {DEFAULT_DLL})")
     parser.add_argument("--channel", type=int, choices=(0, 1), default=0,
@@ -293,6 +295,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         check_status(dev, expected_hold=True, where="READBACK")
 
+        if args.no_resume:
+            print("READBACK: PASS; SERV remains held for the next image segment")
+            return 0
+
         select_ir(dev, IR_USER1)
         send_tokens(dev, [control_token(OP_RESUME_SERV)])
         check_status(dev, expected_hold=False, where="RESUME")
@@ -307,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
             dev.close()
         sys.stdout = sys.__stdout__
         stream.close()
-        if not resumed:
+        if not resumed and not args.no_resume:
             print("SERV resume was not confirmed; FPGA is expected to remain held if HOLD was accepted.", file=sys.stderr)
 
 

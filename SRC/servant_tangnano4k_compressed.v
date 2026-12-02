@@ -1,6 +1,6 @@
 `default_nettype none
 
-// Tang Nano 4K：单 bit SERV、同步 USER1 JTAG、JTAG 装载后自动解压再启动。
+// Tang Nano 4K：单 bit SERV、同步 USER1 JTAG、JTAG 装载 stage-0/压缩流后由软件启动解压。
 module servant_tangnano4k_compressed #(
     parameter [31:0] MEM_BYTES = 32'd16384,
     parameter RAM_INIT_FILE = "",
@@ -13,8 +13,8 @@ module servant_tangnano4k_compressed #(
     parameter JTAG_WORD_ADDR_WIDTH = 16,
     parameter JTAG_DEBUG_TRACE = 0,
     parameter [31:0] SOURCE_BASE_ADDR = 32'h0000_2000,
-    parameter [31:0] SOURCE_LIMIT_ADDR = 32'h0000_4000,
-    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0000,
+    parameter [31:0] SOURCE_LIMIT_ADDR = 32'h0000_3F00,
+    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0400,
     parameter [31:0] TARGET_LIMIT_ADDR = 32'h0000_2000
 ) (
     input wire i_clk,
