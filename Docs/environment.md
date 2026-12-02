@@ -76,6 +76,8 @@ FuseSoC core 为 `stonechs:compip:servant_compressed:0.1.0`，target `tangnano4k
 
 2026-12-02 复测 seed RAM 返回直达 `instruction`：仅当 `BUS_SOURCE` 应答来自 `S_SEED` 时，将 `wb_rdt` 直接写入 `instruction` 并紧接着发起目标写；其他源 word 仍缓存到 `source_word_data`。相对 MMIO mask 基线，解压器层级 LUT 253→262（+9），整机 P&R LUT 870→860（-10）；FF 462、ALU 49、BSRAM 9/10 不变，CLS 614→613。Gowin P&R 生成位流 SHA-256 `3090BF0B0C02AA8062A123EBD0B3B60B748D5B6A1A2035BACBBEFDBEB1CA1742`。本轮按用户要求只检查资源，没有重跑仿真；当前 RTL 采用该 seed 应答直达路径，尚未板测。
 
+2026-12-02 将已验证的 813 LUT 最优基线同步到正式工作树：保留 seed RAM 应答整字直达 `instruction`，删除内层不可达的 `S_SEED`/`src_lane` 逐字节赋值，并采用实验确认的 `source_byte` 四路 case、布尔 `first_lane` 与 indexed patch lane。Gowin Education 1.9.11.03 对 GW1NSR-LV4CQN48PC6/I5、ADDRESS_WIDTH=16、16 KiB RAM 完成 P&R：813 LUT、49 ALU、462 FF、569 CLS、9/10 BSRAM；位流 SHA-256 `39A751870B28B164B134947B1A64988D6B901AE829284ED2F091BD193AC02774`。解压器单测通过；Dhrystone 系统仿真通过，606 个输出 word 在 `0x400` 匹配。存在既有 `TA1132` 的 `tck_pad_i` 时钟识别警告；未下载或板测。
+
 
 Gowin Programmer 通道 0 对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。USER1 分段写入 stage-0（76 bytes/19 words，`0x0000..0x004B`），随后写入 Delta16 流（1,760 bytes/440 words，`0x2000..0x26DF`）；两个区段分别读回成功，第二次装载后 RESUME。等待 Dhrystone 完成后暂停 SERV 读取 mailbox `0x3FFC`，结果为 `0xA0290B08`，20,000 次自检通过；随后恢复 SERV。只改写 FPGA SRAM 和 SERV RAM，未写 Flash。日志在忽略目录 `build/software_boot/board_program.log`、`board_stage0_load.log`、`board_stream_load.log`、`board_result.log`。物理 TCK 未测量。
 

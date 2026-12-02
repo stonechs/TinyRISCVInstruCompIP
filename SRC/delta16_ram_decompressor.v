@@ -55,7 +55,15 @@ module delta16_ram_decompressor #(
     reg [1:0] byte_lane;
     reg [31:0] instruction;
 
-    wire [7:0] source_byte = source_word_data[src_lane * 8 +: 8];
+    reg [7:0] source_byte;
+    always @* begin
+        case (src_lane)
+            2'd0: source_byte = source_word_data[7:0];
+            2'd1: source_byte = source_word_data[15:8];
+            2'd2: source_byte = source_word_data[23:16];
+            2'd3: source_byte = source_word_data[31:24];
+        endcase
+    end
     wire [3:0] mask_after_byte = remaining_mask & ~(4'b0001 << byte_lane);
     wire patch_last = remaining_mask == (4'b0001 << byte_lane);
 
@@ -93,10 +101,8 @@ module delta16_ram_decompressor #(
     function [1:0] first_lane;
         input [3:0] mask;
         begin
-            if      (mask[0]) first_lane = 2'd0;
-            else if (mask[1]) first_lane = 2'd1;
-            else if (mask[2]) first_lane = 2'd2;
-            else              first_lane = 2'd3;
+            first_lane[1] = ~(|mask[1:0]);
+            first_lane[0] = ~mask[0] & (mask[1] | ~mask[2]);
         end
     endfunction
 
@@ -206,19 +212,6 @@ module delta16_ram_decompressor #(
                     end
 
                     case (state)
-                        S_SEED: begin
-                            case (src_lane)
-                                2'd0: instruction[7:0] <= source_byte;
-                                2'd1: instruction[15:8] <= source_byte;
-                                2'd2: instruction[23:16] <= source_byte;
-                                2'd3: instruction[31:24] <= source_byte;
-                            endcase
-                            if (src_lane == 2'd3) begin
-                                state <= S_BUS_WAIT;
-                                bus_kind <= BUS_WRITE;
-                                wb_cyc <= 1'b1;
-                            end
-                        end
                         S_HEADER: begin
                             if (source_byte == 8'hFF) begin
                                 done <= 1'b1;
@@ -240,12 +233,7 @@ module delta16_ram_decompressor #(
                         end
                         S_PATCH: begin
                             // 只更新被替换的 byte lane，其他 instruction lane 保持原值。
-                            case (byte_lane)
-                                2'd0: instruction[7:0] <= source_byte;
-                                2'd1: instruction[15:8] <= source_byte;
-                                2'd2: instruction[23:16] <= source_byte;
-                                2'd3: instruction[31:24] <= source_byte;
-                            endcase
+                            instruction[byte_lane * 8 +: 8] <= source_byte;
                             remaining_mask <= mask_after_byte;
                             if (patch_last) begin
                                 state <= S_BUS_WAIT;
