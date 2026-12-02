@@ -28,9 +28,9 @@ module servant_compressed_system #(
     output wire o_decompress_done,
     output wire o_decompress_error
 );
-    localparam [31:0] REG_SRC_ADDR = 32'h6000_0100;
-    localparam [31:0] REG_DST_ADDR = 32'h6000_0104;
-    localparam [31:0] REG_CTRL_STATUS = 32'h6000_0108;
+    localparam [31:0] REG_SRC_OFFSET = 32'h0000_0000;
+    localparam [31:0] REG_DST_OFFSET = 32'h0000_0004;
+    localparam [31:0] REG_CTRL_OFFSET = 32'h0000_0008;
 
     reg loader_mode_d;
     reg loader_session_seen;
@@ -88,24 +88,27 @@ module servant_compressed_system #(
     wire [31:0] compdec_rdt;
     wire compdec_ack;
     wire [31:0] compdec_word_adr = {compdec_adr[31:2], 2'b00};
+    // 外层 servant_mux 已选择 0x60000000..0x7FFFFFFF 解压器窗口；
+    // 内层仅用地址低 4 字节中的寄存器偏移，忽略窗口内其他地址位。
+    wire [31:0] compdec_reg_offset = compdec_word_adr & 32'h0000_000C;
     wire [7:0] status_byte = {5'b0, decompressor_error,
                               decompressor_done, decompressor_busy};
 
     assign cfg_src_we = compdec_cyc && compdec_we &&
-                        (compdec_word_adr == REG_SRC_ADDR) &&
+                        (compdec_reg_offset == REG_SRC_OFFSET) &&
                         (compdec_sel == 4'b1111);
     assign cfg_dst_we = compdec_cyc && compdec_we &&
-                        (compdec_word_adr == REG_DST_ADDR) &&
+                        (compdec_reg_offset == REG_DST_OFFSET) &&
                         (compdec_sel == 4'b1111);
     assign decompressor_start = compdec_cyc && compdec_we &&
-                                (compdec_word_adr == REG_CTRL_STATUS) &&
+                                (compdec_reg_offset == REG_CTRL_OFFSET) &&
                                 compdec_sel[0] && compdec_dat[0];
 
     // MMIO 寄存器零等待应答；CTRL/STATUS 通过同一个 32 位 word 的不同 byte lane 访问。
     assign compdec_ack = compdec_cyc;
-    assign compdec_rdt = (compdec_word_adr == REG_SRC_ADDR) ? current_src_addr :
-                         (compdec_word_adr == REG_DST_ADDR) ? current_dst_addr :
-                         (compdec_word_adr == REG_CTRL_STATUS) ?
+    assign compdec_rdt = (compdec_reg_offset == REG_SRC_OFFSET) ? current_src_addr :
+                         (compdec_reg_offset == REG_DST_OFFSET) ? current_dst_addr :
+                         (compdec_reg_offset == REG_CTRL_OFFSET) ?
                              {16'd0, status_byte, 8'd0} : 32'd0;
 
     assign o_cpu_reset = i_rst || !cpu_released || i_loader_mode;
