@@ -151,9 +151,19 @@ module delta16_ram_decompressor #(
                     wb_cyc <= 1'b0;
                     case (bus_kind)
                         BUS_SOURCE: begin
-                            source_word_data <= wb_rdt;
-                            source_word_valid <= 1'b1;
-                            state <= bus_return_state;
+                            if (bus_return_state == S_SEED) begin
+                                // 首条种子恰好是完整、对齐的 32-bit RAM word，直接送入输出寄存器。
+                                instruction <= wb_rdt;
+                                src_word_addr <= src_word_addr + {{(ADDRESS_WIDTH-3){1'b0}}, 1'b1};
+                                src_lane <= 2'd0;
+                                source_word_valid <= 1'b0;
+                                bus_kind <= BUS_WRITE;
+                                wb_cyc <= 1'b1;
+                            end else begin
+                                source_word_data <= wb_rdt;
+                                source_word_valid <= 1'b1;
+                                state <= bus_return_state;
+                            end
                         end
                         BUS_REF: begin
                             instruction <= wb_rdt;

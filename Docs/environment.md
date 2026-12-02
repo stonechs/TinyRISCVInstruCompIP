@@ -74,6 +74,8 @@ FuseSoC core 为 `stonechs:compip:servant_compressed:0.1.0`，target `tangnano4k
 
 2026-12-02 评估种子 word-wide 快速装载候选：直接从已缓存的源 `wb_rdt` 整字写入 `instruction`，每次启动省 3 个 seed 字节消费周期。功能回归通过（首条种子 `0x11223344`、首条 patch 后 `0x11AA3344` 正确；Dhrystone 606 个 word 匹配），但解压器 LUT 从 253 增到 283、整机从 870 增到 884，FF/ALU 不变；因 LUT 增加，候选未采用，工作树保留原逐字节 seed RTL。报告副本及日志路径见 `Docs/第二阶段解压器资源优化方案.md`。
 
+2026-12-02 复测 seed RAM 返回直达 `instruction`：仅当 `BUS_SOURCE` 应答来自 `S_SEED` 时，将 `wb_rdt` 直接写入 `instruction` 并紧接着发起目标写；其他源 word 仍缓存到 `source_word_data`。相对 MMIO mask 基线，解压器层级 LUT 253→262（+9），整机 P&R LUT 870→860（-10）；FF 462、ALU 49、BSRAM 9/10 不变，CLS 614→613。Gowin P&R 生成位流 SHA-256 `3090BF0B0C02AA8062A123EBD0B3B60B748D5B6A1A2035BACBBEFDBEB1CA1742`。本轮按用户要求只检查资源，没有重跑仿真；当前 RTL 采用该 seed 应答直达路径，尚未板测。
+
 
 Gowin Programmer 通道 0 对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。USER1 分段写入 stage-0（76 bytes/19 words，`0x0000..0x004B`），随后写入 Delta16 流（1,760 bytes/440 words，`0x2000..0x26DF`）；两个区段分别读回成功，第二次装载后 RESUME。等待 Dhrystone 完成后暂停 SERV 读取 mailbox `0x3FFC`，结果为 `0xA0290B08`，20,000 次自检通过；随后恢复 SERV。只改写 FPGA SRAM 和 SERV RAM，未写 Flash。日志在忽略目录 `build/software_boot/board_program.log`、`board_stage0_load.log`、`board_stream_load.log`、`board_result.log`。物理 TCK 未测量。
 
