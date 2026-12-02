@@ -4,7 +4,7 @@
 
 ## 近期文档
 
-- 当前 RTL 已对齐到 813 LUT 的最佳资源基线：种子 RAM 应答整字写入 `instruction`，移除不可达的 `S_SEED` 逐字节写入分支；源字节选择、first-lane 和 patch lane 写法采用已验证的低 LUT 映射形式。参数为 `ADDRESS_WIDTH=16`、RAM 16 KiB；解压器层级 216 LUT/120 寄存器/8 ALU，整机 P&R 为 813 LUT/49 ALU/462 FF/569 CLS、9/10 BSRAM。解压器单测通过，Dhrystone 系统仿真中 606 条指令匹配。当前版本尚未板测；位流和工具记录见 `Docs/environment.md`。
+- 当前候选版本为 V0.0.2：`SRC_ADDR`、`DST_ADDR` 为只写配置寄存器，读回 0；CTRL/STATUS 保持原读写方式。参数为 `ADDRESS_WIDTH=16`、RAM 16 KiB；解压器层级 216 LUT/116 寄存器/8 ALU，整机 P&R 为 802 LUT/49 ALU/458 FF/569 CLS、9/10 BSRAM。解压器单测和 Dhrystone 软件启动系统仿真通过（606 个目标 word 匹配）。该候选尚未板测；P&R 位流与工具记录见 `Docs/environment.md`。
 
 ## 当前目标
 

@@ -12,7 +12,7 @@ USER1 loader 设置 `JTAG_TCK_SYNC=1`，将 TAP TCK/TDI/捕获/更新等信号�
 
 ## 软件启动解压与共享 RAM 分区
 
-采用 JTAG 分段装入、未压缩 stage-0 软件启动解压。JTAG HOLD 期间 SERV 保持 reset；先写 stage-0，再写压缩流，RESUME 后 CPU 从 reset vector 0 执行 stage-0。软件通过 MMIO 写 `SRC_ADDR`、`DST_ADDR` 和 `CTRL.START`。解压器取得共享 RAM 后不复位 SERV，而是在下一次 SERV RAM 请求处暂停应答；解压结束后 CPU 保留 PC/寄存器状态继续执行，读取 DONE/ERROR 并跳到应用入口。CPU 忙时不轮询 BUSY。
+采用 JTAG 分段装入、未压缩 stage-0 软件启动解压。JTAG HOLD 期间 SERV 保持 reset；先写 stage-0，再写压缩流，RESUME 后 CPU 从 reset vector 0 执行 stage-0。软件通过 MMIO 写 `SRC_ADDR`、`DST_ADDR` 和 `CTRL.START`；两个地址寄存器只写，读回为 0，不暴露内部工作指针。解压器取得共享 RAM 后不复位 SERV，而是在下一次 SERV RAM 请求处暂停应答；解压结束后 CPU 保留 PC/寄存器状态继续执行，读取 DONE/ERROR 并跳到应用入口。CPU 忙时不轮询 BUSY。
 
 16 KiB RAM 固定分区如下（区间末址不含）：
 

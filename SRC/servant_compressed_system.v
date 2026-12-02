@@ -49,8 +49,6 @@ module servant_compressed_system #(
     wire decompressor_cyc;
     wire [31:0] decompressor_rdt;
     wire decompressor_ack;
-    wire [31:0] current_src_addr;
-    wire [31:0] current_dst_addr;
     wire cfg_src_we;
     wire cfg_dst_we;
 
@@ -106,10 +104,9 @@ module servant_compressed_system #(
 
     // MMIO 寄存器零等待应答；CTRL/STATUS 通过同一个 32 位 word 的不同 byte lane 访问。
     assign compdec_ack = compdec_cyc;
-    assign compdec_rdt = (compdec_reg_offset == REG_SRC_OFFSET) ? current_src_addr :
-                         (compdec_reg_offset == REG_DST_OFFSET) ? current_dst_addr :
-                         (compdec_reg_offset == REG_CTRL_OFFSET) ?
-                             {16'd0, status_byte, 8'd0} : 32'd0;
+    // 源/目标地址只写配置；只有 CTRL/STATUS 提供读回，其他偏移返回 0。
+    assign compdec_rdt = (compdec_reg_offset == REG_CTRL_OFFSET) ?
+                         {16'd0, status_byte, 8'd0} : 32'd0;
 
     assign o_cpu_reset = i_rst || !cpu_released || i_loader_mode;
     assign o_loader_rdt = ram_rdt;
@@ -151,7 +148,7 @@ module servant_compressed_system #(
         .cfg_dst_we(cfg_dst_we), .cfg_dst_addr(compdec_dat),
         .busy(decompressor_busy), .done(decompressor_done),
         .error(decompressor_error), .instruction_valid(),
-        .src_addr_value(current_src_addr), .dst_addr_value(current_dst_addr),
+        .src_addr_value(), .dst_addr_value(),
         .wb_adr(decompressor_adr), .wb_dat(decompressor_dat),
         .wb_sel(decompressor_sel), .wb_we(decompressor_we),
         .wb_cyc(decompressor_cyc), .wb_rdt(decompressor_rdt),
