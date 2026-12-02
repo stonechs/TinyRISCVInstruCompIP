@@ -68,6 +68,8 @@ FuseSoC core 为 `stonechs:compip:servant_compressed:0.1.0`，target `tangnano4k
 
 2026-12-01 第二阶段地址/数据路径优化首轮完成 Gowin 综合/P&R，参数 `ADDRESS_WIDTH=16`、物理 RAM 16 KiB。解压器层级从优化前 522 LUT/255 registers/34 ALU 降为 292 LUT/122 registers/8 ALU；整机 P&R 为 981 LUT、49 ALU、464 FF、672 CLS、9/10 BSRAM。生成位流 SHA-256 `F54305823A37E70CB9803630B5B2B8C37990A998456C9E18DB4504A6F8FB2437`；保留 `TA1132` 的 TCK 时钟识别提示。解压器单元仿真及 Dhrystone 软件启动系统仿真均通过（606 个输出 word 一致）。单测日志位于 `build/tester_delta16_20261201/test.log`；Dhrystone 独立输出位于 `build/tester_dhrystone_20261201/`。此构建未下载或板测；不可与上段已板测旧映像混称。
 
+2026-12-01 第二阶段第二轮控制路径精简完成，删除 `S_WRITE`，FSM 的 7 个有效状态用 3 位编码，并移除 `SOURCE_BASE_ADDR`/`TARGET_BASE_ADDR` 参数；软件需在 START 前配置两个地址寄存器。解压器综合为 268 LUT、120 registers、8 ALU；相对优化前基线减少 254 LUT（48.7%）、135 registers（52.9%）、26 ALU（76.5%）。整机 Gowin P&R 为 936 LUT、49 ALU、462 FF、656 CLS、9/10 BSRAM（8 SP + 1 SDPB）。扩展解压器单测与 Dhrystone 软件启动系统仿真通过，606 个输出 word 一致。P&R 保留 `TA1132` 的 `tck_pad_i` 时钟识别提示。构建产物位于 `build/stonechs_compip_servant_compressed_0.1.0/tangnano4k_compressed/`；当前工作树版本尚未板测、未编程 FPGA。
+
 
 Gowin Programmer 通道 0 对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。USER1 分段写入 stage-0（76 bytes/19 words，`0x0000..0x004B`），随后写入 Delta16 流（1,760 bytes/440 words，`0x2000..0x26DF`）；两个区段分别读回成功，第二次装载后 RESUME。等待 Dhrystone 完成后暂停 SERV 读取 mailbox `0x3FFC`，结果为 `0xA0290B08`，20,000 次自检通过；随后恢复 SERV。只改写 FPGA SRAM 和 SERV RAM，未写 Flash。日志在忽略目录 `build/software_boot/board_program.log`、`board_stage0_load.log`、`board_stream_load.log`、`board_result.log`。物理 TCK 未测量。
 

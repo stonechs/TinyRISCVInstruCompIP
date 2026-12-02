@@ -38,9 +38,7 @@ module servant_compressed_system_tb;
         .RAM_INIT_FILE(""),
         .WITH_CSR(0),
         .SERV_WIDTH(1),
-        .SERV_COMPRESS(0),
-        .SOURCE_BASE_ADDR(32'h0000_2000),
-        .TARGET_BASE_ADDR(32'h0000_0400)
+        .SERV_COMPRESS(0)
     ) dut (
         .i_clk(clk), .i_rst(rst), .i_loader_mode(loader_mode),
         .i_loader_adr(loader_adr), .i_loader_dat(loader_dat),

@@ -12,9 +12,7 @@ module servant_tangnano4k_compressed #(
     parameter JTAG_TCK_SYNC = 1,
     parameter JTAG_USER2_SCAN_WIDTH = 8,
     parameter JTAG_WORD_ADDR_WIDTH = 16,
-    parameter JTAG_DEBUG_TRACE = 0,
-    parameter [31:0] SOURCE_BASE_ADDR = 32'h0000_2000,
-    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0400
+    parameter JTAG_DEBUG_TRACE = 0
 ) (
     input wire i_clk,
     input wire i_rst_n,
@@ -84,9 +82,7 @@ module servant_tangnano4k_compressed #(
         .MEM_BYTES(MEM_BYTES), .ADDRESS_WIDTH(ADDRESS_WIDTH),
         .RAM_INIT_FILE(RAM_INIT_FILE),
         .WITH_CSR(WITH_CSR), .SERV_WIDTH(SERV_WIDTH),
-        .SERV_COMPRESS(SERV_COMPRESS),
-        .SOURCE_BASE_ADDR(SOURCE_BASE_ADDR),
-        .TARGET_BASE_ADDR(TARGET_BASE_ADDR)
+        .SERV_COMPRESS(SERV_COMPRESS)
     ) system (
         .i_clk(sys_clk), .i_rst(sys_rst), .i_loader_mode(loader_hold),
         .i_loader_adr(loader_adr), .i_loader_dat(loader_dat),

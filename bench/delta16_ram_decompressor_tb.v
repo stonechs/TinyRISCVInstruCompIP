@@ -7,6 +7,10 @@ module delta16_ram_decompressor_tb;
 
     reg rst = 1'b1;
     reg start = 1'b0;
+    reg cfg_src_we = 1'b0;
+    reg cfg_dst_we = 1'b0;
+    reg [31:0] cfg_src_addr = 32'd0;
+    reg [31:0] cfg_dst_addr = 32'd0;
     wire busy;
     wire done;
     wire error;
@@ -26,14 +30,10 @@ module delta16_ram_decompressor_tb;
     integer cycles = 0;
     integer j;
 
-    delta16_ram_decompressor #(
-        .ADDRESS_WIDTH(16),
-        .SOURCE_BASE_ADDR(32'h0000_2000),
-        .TARGET_BASE_ADDR(32'h0000_0000)
-    ) dut (
+    delta16_ram_decompressor #(.ADDRESS_WIDTH(16)) dut (
         .clk(clk), .rst(rst), .start(start), .busy(busy),
-        .cfg_src_we(1'b0), .cfg_src_addr(32'd0),
-        .cfg_dst_we(1'b0), .cfg_dst_addr(32'd0),
+        .cfg_src_we(cfg_src_we), .cfg_src_addr(cfg_src_addr),
+        .cfg_dst_we(cfg_dst_we), .cfg_dst_addr(cfg_dst_addr),
         .done(done), .error(error), .instruction_valid(instruction_valid),
         .src_addr_value(), .dst_addr_value(),
         .wb_adr(wb_adr), .wb_dat(wb_dat), .wb_sel(wb_sel),
@@ -81,6 +81,14 @@ module delta16_ram_decompressor_tb;
 
         repeat (3) @(posedge clk);
         rst <= 1'b0;
+        @(posedge clk);
+        cfg_src_addr <= 32'h0000_2000;
+        cfg_dst_addr <= 32'h0000_0000;
+        cfg_src_we <= 1'b1;
+        cfg_dst_we <= 1'b1;
+        @(posedge clk);
+        cfg_src_we <= 1'b0;
+        cfg_dst_we <= 1'b0;
         @(posedge clk);
         start <= 1'b1;
         @(posedge clk);

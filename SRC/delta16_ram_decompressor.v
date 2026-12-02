@@ -3,9 +3,7 @@
 // 从共享 32 位 RAM 中读取压缩字节流，并将还原指令写回目标区。
 // 源/目标地址保存为 word address；目标 RAM 的最近 16 条指令直接作为历史窗口。
 module delta16_ram_decompressor #(
-    parameter integer ADDRESS_WIDTH = 16,
-    parameter [31:0] SOURCE_BASE_ADDR = 32'h0000_2000,
-    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0000
+    parameter integer ADDRESS_WIDTH = 16
 ) (
     input wire clk,
     input wire rst,
@@ -29,22 +27,21 @@ module delta16_ram_decompressor #(
     input wire [31:0] wb_rdt,
     input wire wb_ack
 );
-    localparam [3:0] S_IDLE     = 4'd0;
-    localparam [3:0] S_SEED     = 4'd1;
-    localparam [3:0] S_HEADER   = 4'd2;
-    localparam [3:0] S_PATCH    = 4'd3;
-    localparam [3:0] S_WRITE    = 4'd4;
-    localparam [3:0] S_BUS_WAIT = 4'd5;
-    localparam [3:0] S_DONE     = 4'd6;
-    localparam [3:0] S_ERROR    = 4'd7;
+    localparam [2:0] S_IDLE     = 3'd0;
+    localparam [2:0] S_SEED     = 3'd1;
+    localparam [2:0] S_HEADER   = 3'd2;
+    localparam [2:0] S_PATCH    = 3'd3;
+    localparam [2:0] S_BUS_WAIT = 3'd4;
+    localparam [2:0] S_DONE     = 3'd5;
+    localparam [2:0] S_ERROR    = 3'd6;
 
     localparam [1:0] BUS_SOURCE = 2'd0;
     localparam [1:0] BUS_REF    = 2'd1;
     localparam [1:0] BUS_WRITE  = 2'd2;
 
-    reg [3:0] state;
+    reg [2:0] state;
     reg [1:0] bus_kind;
-    reg [3:0] bus_return_state;
+    reg [2:0] bus_return_state;
 
     // ADDRESS_WIDTH 表示字节地址位宽；低 2 位从 word pointer 中省略。
     reg [ADDRESS_WIDTH-3:0] src_word_addr;
@@ -108,8 +105,8 @@ module delta16_ram_decompressor #(
             state <= S_IDLE;
             bus_kind <= BUS_SOURCE;
             bus_return_state <= S_IDLE;
-            src_word_addr <= SOURCE_BASE_ADDR[ADDRESS_WIDTH-1:2];
-            dst_word_addr <= TARGET_BASE_ADDR[ADDRESS_WIDTH-1:2];
+            src_word_addr <= {(ADDRESS_WIDTH-2){1'b0}};
+            dst_word_addr <= {(ADDRESS_WIDTH-2){1'b0}};
             src_lane <= 2'd0;
             source_word_data <= 32'd0;
             source_word_valid <= 1'b0;
@@ -161,7 +158,9 @@ module delta16_ram_decompressor #(
                         BUS_REF: begin
                             instruction <= wb_rdt;
                             if (header[3:0] == 4'b0000) begin
-                                state <= S_WRITE;
+                                state <= S_BUS_WAIT;
+                                bus_kind <= BUS_WRITE;
+                                wb_cyc <= 1'b1;
                             end else begin
                                 remaining_mask <= header[3:0];
                                 byte_lane <= first_lane(header[3:0]);
@@ -204,8 +203,11 @@ module delta16_ram_decompressor #(
                                 2'd2: instruction[23:16] <= source_byte;
                                 2'd3: instruction[31:24] <= source_byte;
                             endcase
-                            if (src_lane == 2'd3)
-                                state <= S_WRITE;
+                            if (src_lane == 2'd3) begin
+                                state <= S_BUS_WAIT;
+                                bus_kind <= BUS_WRITE;
+                                wb_cyc <= 1'b1;
+                            end
                         end
                         S_HEADER: begin
                             if (source_byte == 8'hFF) begin
@@ -236,7 +238,9 @@ module delta16_ram_decompressor #(
                             endcase
                             remaining_mask <= mask_after_byte;
                             if (patch_last) begin
-                                state <= S_WRITE;
+                                state <= S_BUS_WAIT;
+                                bus_kind <= BUS_WRITE;
+                                wb_cyc <= 1'b1;
                             end else begin
                                 byte_lane <= first_lane(mask_after_byte);
                             end
@@ -247,10 +251,6 @@ module delta16_ram_decompressor #(
                         end
                     endcase
                 end
-            end else if (state == S_WRITE) begin
-                wb_cyc <= 1'b1;
-                bus_kind <= BUS_WRITE;
-                state <= S_BUS_WAIT;
             end
         end
     end

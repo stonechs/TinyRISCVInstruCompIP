@@ -9,9 +9,7 @@ module servant_compressed_system #(
     parameter RESET_STRATEGY = "MINI",
     parameter WITH_CSR = 0,
     parameter SERV_WIDTH = 1,
-    parameter SERV_COMPRESS = 0,
-    parameter [31:0] SOURCE_BASE_ADDR = 32'h0000_2000,
-    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0400
+    parameter SERV_COMPRESS = 0
 ) (
     input wire i_clk,
     input wire i_rst,
@@ -143,9 +141,7 @@ module servant_compressed_system #(
     end
 
     delta16_ram_decompressor #(
-        .ADDRESS_WIDTH(ADDRESS_WIDTH),
-        .SOURCE_BASE_ADDR(SOURCE_BASE_ADDR),
-        .TARGET_BASE_ADDR(TARGET_BASE_ADDR)
+        .ADDRESS_WIDTH(ADDRESS_WIDTH)
     ) decompressor (
         .clk(i_clk), .rst(i_rst), .start(decompressor_start),
         .cfg_src_we(cfg_src_we), .cfg_src_addr(compdec_dat),
