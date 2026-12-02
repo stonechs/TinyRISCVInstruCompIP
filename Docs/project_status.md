@@ -15,6 +15,7 @@
 - 建立本地 Git 仓库。
 - 将 `D:\2026work\GoWinJtagLoader` 当前工作树作为源码快照导入 `3part/GoWinJtagLoader/`；快照来源、基线提交和排除项见 `3part/GoWinJtagLoader/THIRD_PARTY.md`。
 - 新增 `delta16_ram_decompressor`：字节读压缩流、按 32 位读写共享目标 RAM、用目标区保留完整解压指令并回读最近 16 条作为历史；支持 0 到 4 字节替换、全位图跳过历史读取、`8'hFF` 头部结束标记。
+- 删除未被 FuseSoC 当前集成目标引用的 `delta16_byte_decoder.v` 旧字节接口原型；当前工程只保留 RAM 总线解码器实现。
 - 先前已验证的 `servant_compressed_system` 基线使用单个 1-bit SERV；JTAG RESUME 后自动解压，收到结束标记后再释放 SERV。2026-12-01 的 Dhrystone 板测记录对应此自动启动基线。
 - USER1 JTAG 使用 `JTAG_TCK_SYNC=1`，系统时钟域同步采样；默认同步路径不使用 TCK 延迟链。
 - 用 xPack GCC 15.2.0-1 将 Dhrystone 2.1 编译为 RV32I/Zicsr（无 C 扩展）`.text`，16 条历史差分编码；SERV 系统仿真经 loader 总线装入，并核对 606 个输出 word 与原始 `.text` 一致。
