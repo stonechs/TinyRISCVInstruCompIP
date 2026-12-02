@@ -32,7 +32,7 @@ $fusesoc = "$env:APPDATA\Python\Python312\Scripts\fusesoc.exe"
 
 ## 单核 SERV 压缩启动集成验证
 
-本节记录历史 JTAG RESUME 自动启动版本以及当前 stage-0 软件经 MMIO 启动解压版本。当前版本已完成 Verilator 解压器单测、SERV 系统仿真、Gowin 综合/P&R 和 Tang Nano 4K SRAM 板测；两代版本的结果分别列出。
+本节记录历史自动启动版本、已实板验证的软件启动基线，以及第二阶段资源优化版本。软件启动基线已完成 Verilator、SERV 系统仿真、Gowin 综合/P&R 和 Tang Nano 4K SRAM 板测；第二阶段版本已完成单元/系统仿真和综合/P&R，尚未板测；各版本结果分别列出。
 
 FuseSoC core 为 `stonechs:compip:servant_compressed:0.1.0`，target `tangnano4k_compressed`。当前已按 stage-0/目标/源/临时栈布局重新构建，综合和 P&R 通过。
 
@@ -65,6 +65,9 @@ FuseSoC core 为 `stonechs:compip:servant_compressed:0.1.0`，target `tangnano4k
 旧自动启动版本的 2026-12-01 Tang Nano 4K 板测通过：Gowin Programmer 在 USB Debugger 通道 0、2.5 MHz 下对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。随后 USER1 将 Dhrystone Delta16 镜像（1,760 bytes，440 words）写入 SERV RAM `0x2000..0x26DF`，读回逐 word 一致并发出 RESUME。SERV 解压并运行 Dhrystone 2.1 的 20,000 次循环；经 USER1 暂停后从 mailbox `0x3FFC` 读到 `0xA0290B08`，最高位通过标志为 1，低 31 位 cycle 计数为 539,560,712；读取后已恢复 SERV。此次只配置 FPGA SRAM 并写入 SERV RAM，没有写 Flash。该基线日志位于忽略目录 `build/tangnano4k_dhrystone_program.log`、`build/tangnano4k_dhrystone_load.log`。
 
 2026-12-01 软件启动方案 Tang Nano 4K 上板通过。Gowin V1.9.11.03 对 `GW1NSR-LV4CQN48PC6/I5` 完成综合/P&R：1,121 LUT、75 ALU、597 FF、781 CLS、9/10 BSRAM。位流为 1,772,984 bytes，SHA-256 `27DF004230162F6D8CBEF2C3201F881B600B5286F6267EAE3BE32F543EE78B84`，`SecurityBit: OFF`；`TA1132` 的 `tck_pad_i` 时钟识别提示仍在。
+
+2026-12-01 第二阶段地址/数据路径优化首轮完成 Gowin 综合/P&R，参数 `ADDRESS_WIDTH=16`、物理 RAM 16 KiB。解压器层级从优化前 522 LUT/255 registers/34 ALU 降为 292 LUT/122 registers/8 ALU；整机 P&R 为 981 LUT、49 ALU、464 FF、672 CLS、9/10 BSRAM。生成位流 SHA-256 `F54305823A37E70CB9803630B5B2B8C37990A998456C9E18DB4504A6F8FB2437`；保留 `TA1132` 的 TCK 时钟识别提示。解压器单元仿真及 Dhrystone 软件启动系统仿真均通过（606 个输出 word 一致）。单测日志位于 `build/tester_delta16_20261201/test.log`；Dhrystone 独立输出位于 `build/tester_dhrystone_20261201/`。此构建未下载或板测；不可与上段已板测旧映像混称。
+
 
 Gowin Programmer 通道 0 对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。USER1 分段写入 stage-0（76 bytes/19 words，`0x0000..0x004B`），随后写入 Delta16 流（1,760 bytes/440 words，`0x2000..0x26DF`）；两个区段分别读回成功，第二次装载后 RESUME。等待 Dhrystone 完成后暂停 SERV 读取 mailbox `0x3FFC`，结果为 `0xA0290B08`，20,000 次自检通过；随后恢复 SERV。只改写 FPGA SRAM 和 SERV RAM，未写 Flash。日志在忽略目录 `build/software_boot/board_program.log`、`board_stage0_load.log`、`board_stream_load.log`、`board_result.log`。物理 TCK 未测量。
 

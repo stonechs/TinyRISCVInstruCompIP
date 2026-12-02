@@ -3,6 +3,7 @@
 // Tang Nano 4K：单 bit SERV、同步 USER1 JTAG、JTAG 装载 stage-0/压缩流后由软件启动解压。
 module servant_tangnano4k_compressed #(
     parameter [31:0] MEM_BYTES = 32'd16384,
+    parameter integer ADDRESS_WIDTH = 16,
     parameter RAM_INIT_FILE = "",
     parameter WITH_CSR = 0,
     parameter SERV_WIDTH = 1,
@@ -13,9 +14,7 @@ module servant_tangnano4k_compressed #(
     parameter JTAG_WORD_ADDR_WIDTH = 16,
     parameter JTAG_DEBUG_TRACE = 0,
     parameter [31:0] SOURCE_BASE_ADDR = 32'h0000_2000,
-    parameter [31:0] SOURCE_LIMIT_ADDR = 32'h0000_3F00,
-    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0400,
-    parameter [31:0] TARGET_LIMIT_ADDR = 32'h0000_2000
+    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0400
 ) (
     input wire i_clk,
     input wire i_rst_n,
@@ -82,13 +81,12 @@ module servant_tangnano4k_compressed #(
     );
 
     servant_compressed_system #(
-        .MEM_BYTES(MEM_BYTES), .RAM_INIT_FILE(RAM_INIT_FILE),
+        .MEM_BYTES(MEM_BYTES), .ADDRESS_WIDTH(ADDRESS_WIDTH),
+        .RAM_INIT_FILE(RAM_INIT_FILE),
         .WITH_CSR(WITH_CSR), .SERV_WIDTH(SERV_WIDTH),
         .SERV_COMPRESS(SERV_COMPRESS),
         .SOURCE_BASE_ADDR(SOURCE_BASE_ADDR),
-        .SOURCE_LIMIT_ADDR(SOURCE_LIMIT_ADDR),
-        .TARGET_BASE_ADDR(TARGET_BASE_ADDR),
-        .TARGET_LIMIT_ADDR(TARGET_LIMIT_ADDR)
+        .TARGET_BASE_ADDR(TARGET_BASE_ADDR)
     ) system (
         .i_clk(sys_clk), .i_rst(sys_rst), .i_loader_mode(loader_hold),
         .i_loader_adr(loader_adr), .i_loader_dat(loader_dat),

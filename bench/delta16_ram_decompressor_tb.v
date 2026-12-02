@@ -24,13 +24,12 @@ module delta16_ram_decompressor_tb;
     integer target_reads = 0;
     integer decoded_words = 0;
     integer cycles = 0;
+    integer j;
 
     delta16_ram_decompressor #(
-        .MEM_BYTES(32'd16384),
+        .ADDRESS_WIDTH(16),
         .SOURCE_BASE_ADDR(32'h0000_2000),
-        .SOURCE_LIMIT_ADDR(32'h0000_4000),
-        .TARGET_BASE_ADDR(32'h0000_0000),
-        .TARGET_LIMIT_ADDR(32'h0000_2000)
+        .TARGET_BASE_ADDR(32'h0000_0000)
     ) dut (
         .clk(clk), .rst(rst), .start(start), .busy(busy),
         .cfg_src_we(1'b0), .cfg_src_addr(32'd0),
@@ -69,11 +68,16 @@ module delta16_ram_decompressor_tb;
         for (i = 0; i < 4096; i = i + 1) ram[i] = 32'd0;
 
         // Byte stream at 0x2000:
-        // seed 0x11223344, replace lane 2 with AA, then full literal 0x12345678,
-        // followed by the reserved 0xFF record-header terminator.
+        // seed 0x11223344; patch lane 2 to AA; full literal 0x12345678;
+        // repeat that literal until the 16-entry history is full; then use
+        // distance 15 across the 64-byte window boundary and terminate with FF.
         ram[2048] = 32'h11223344;
         ram[2049] = 32'h780FAA04;
-        ram[2050] = 32'hFF123456;
+        ram[2050] = 32'h00123456;
+        ram[2051] = 32'h00000000;
+        ram[2052] = 32'h00000000;
+        ram[2053] = 32'h00000000;
+        ram[2054] = 32'h0000FFF0;
 
         repeat (3) @(posedge clk);
         rst <= 1'b0;
@@ -91,9 +95,14 @@ module delta16_ram_decompressor_tb;
         if (ram[0] !== 32'h11223344) $fatal(1, "seed mismatch: %08x", ram[0]);
         if (ram[1] !== 32'h11AA3344) $fatal(1, "delta mismatch: %08x", ram[1]);
         if (ram[2] !== 32'h12345678) $fatal(1, "full-mask mismatch: %08x", ram[2]);
-        if (target_reads != 1) $fatal(1, "expected one target history read, got %0d", target_reads);
-        if (decoded_words != 3) $fatal(1, "expected 3 completed words, got %0d", decoded_words);
-        $display("PASS: seed, target-history delta, full-mask bypass, and FF terminator");
+        for (j = 3; j < 16; j = j + 1)
+            if (ram[j] !== 32'h12345678)
+                $fatal(1, "history repeat mismatch at %0d: %08x", j, ram[j]);
+        if (ram[16] !== 32'h11223344)
+            $fatal(1, "cross-window distance-15 mismatch: %08x", ram[16]);
+        if (target_reads != 15) $fatal(1, "expected 15 target history reads, got %0d", target_reads);
+        if (decoded_words != 17) $fatal(1, "expected 17 completed words, got %0d", decoded_words);
+        $display("PASS: seed, byte patch, full-mask bypass, 16-entry wrap, cross-window history, and FF terminator");
         $finish;
     end
 endmodule

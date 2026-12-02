@@ -23,7 +23,11 @@ USER1 loader 设置 `JTAG_TCK_SYNC=1`，将 TAP TCK/TDI/捕获/更新等信号�
 | `0x2000..0x3F00` | 压缩流，默认 `SRC_ADDR=0x2000` |
 | `0x3F00..0x4000` | stage-0 临时栈，`SP=0x4000` |
 
-压缩流结束标记 `8'hFF` 是正常终止条件；不设置长度或边界配置寄存器。固定源/目标合法范围仍由硬件检查，避免缺失终止符或损坏流访问 RAM 分区之外。解压完成后，压缩源区域可以复用为应用 `.bss`/运行数据；应用必须按 `0x0400` 链接并安排自身栈。Dhrystone 的实际 `.text`、压缩流和 `.bss` 映像已用于确认此布局容量。
+压缩流结束标记 `8'hFF` 是正常终止条件；不设置长度或边界配置寄存器。第二阶段优化后，软件负责源/目标地址、镜像容量及压缩流格式合法性，硬件不再做源/目标范围或历史距离保护。解压完成后，压缩源区域可以复用为应用 `.bss`/运行数据；应用必须按 `0x0400` 链接并安排自身栈。Dhrystone 的实际 `.text`、压缩流和 `.bss` 映像已用于确认此布局容量。
+
+## 第二阶段解压器地址及数据通路缩减
+
+地址参数 `ADDRESS_WIDTH` 表示字节地址位宽，默认 16 位；物理 RAM 保持 16 KiB。源起始地址 4 字节对齐，目标起始地址 64 字节对齐。源、目标工作指针内部保存 `ADDRESS_WIDTH-2` 位 word address；目标历史槽为 4 位，引用跨过 64 字节窗口时只对高地址段减 1。源 word 缓存不保存地址标签，patch 逐 byte lane 更新 instruction，Wishbone 地址/写数据由稳定工作寄存器组合产生，不另设 `wb_adr`、`wb_dat` 寄存器。
 
 控制/状态采用 MMIO byte lane：CTRL 写 byte 0，STATUS 读 byte 1。每次新启动被接受时自动清除上次 DONE/ERROR；不提供软件清状态位或 ERROR_CODE。
 
@@ -37,6 +41,6 @@ RAM 是 32-bit word 接口。压缩流按字节解释，解码器缓存一次读
 
 ## 验证边界
 
-当前软件启动路径已通过 Verilator 解压器单测、stage-0/MMIO 启动的 SERV 系统仿真、Gowin 综合/P&R 和 Tang Nano 4K 实板验证。仿真逐字比较了 606 个 Dhrystone `.text` word；实板运行 Dhrystone 2.1 的 20,000 次循环并通过 mailbox 自检。此前自动启动方案的验证数据在 `Docs/environment.md` 与 `Docs/Dhrystone解压仿真.md` 中单独标记。
+软件启动未优化基线已通过 Verilator 解压器单测、stage-0/MMIO 启动的 SERV 系统仿真、Gowin 综合/P&R 和 Tang Nano 4K 实板验证。第二阶段资源优化版通过扩展解压器单测、Dhrystone 系统仿真（606 个 `.text` word 逐字一致）及 Gowin 综合/P&R，尚未实板验证。此前自动启动方案的验证数据在 `Docs/environment.md` 与 `Docs/Dhrystone解压仿真.md` 中单独标记。
 
 物理 USER1 TAP 与完整软件启动/解压系统尚未放入同一个 RTL 端到端 testbench；Gowin 仍报告 `TA1132`，外部 TCK 没有独立测量，需继续审查时序约束。解压器错误地址和错误状态的单独覆盖仍待补齐。

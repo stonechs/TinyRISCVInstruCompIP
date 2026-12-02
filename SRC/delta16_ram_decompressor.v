@@ -1,13 +1,11 @@
 `default_nettype none
 
 // 从共享 32 位 RAM 中读取压缩字节流，并将还原指令写回目标区。
-// 目标区本身提供历史参考，不另建 16x32 位历史 RAM。
+// 源/目标地址保存为 word address；目标 RAM 的最近 16 条指令直接作为历史窗口。
 module delta16_ram_decompressor #(
-    parameter [31:0] MEM_BYTES = 32'd16384,
+    parameter integer ADDRESS_WIDTH = 16,
     parameter [31:0] SOURCE_BASE_ADDR = 32'h0000_2000,
-    parameter [31:0] SOURCE_LIMIT_ADDR = 32'h0000_4000,
-    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0000,
-    parameter [31:0] TARGET_LIMIT_ADDR = 32'h0000_2000
+    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0000
 ) (
     input wire clk,
     input wire rst,
@@ -23,10 +21,10 @@ module delta16_ram_decompressor #(
     output wire [31:0] src_addr_value,
     output wire [31:0] dst_addr_value,
 
-    output reg [31:0] wb_adr,
-    output reg [31:0] wb_dat,
-    output reg [3:0] wb_sel,
-    output reg wb_we,
+    output wire [31:0] wb_adr,
+    output wire [31:0] wb_dat,
+    output wire [3:0] wb_sel,
+    output wire wb_we,
     output reg wb_cyc,
     input wire [31:0] wb_rdt,
     input wire wb_ack
@@ -48,37 +46,52 @@ module delta16_ram_decompressor #(
     reg [1:0] bus_kind;
     reg [3:0] bus_return_state;
 
-    reg [31:0] src_addr;
-    reg [31:0] dst_addr;
-    reg [31:0] source_word_addr;
+    // ADDRESS_WIDTH 表示字节地址位宽；低 2 位从 word pointer 中省略。
+    reg [ADDRESS_WIDTH-3:0] src_word_addr;
+    reg [ADDRESS_WIDTH-3:0] dst_word_addr;
+    reg [1:0] src_lane;
     reg [31:0] source_word_data;
     reg source_word_valid;
 
-    reg [1:0] seed_lane;
     reg [7:0] header;
     reg [3:0] remaining_mask;
     reg [1:0] byte_lane;
-    reg [4:0] history_count;
     reg [31:0] instruction;
 
-    wire [31:0] source_aligned_addr = {src_addr[31:2], 2'b00};
-    wire source_word_match = source_word_valid &&
-                             (source_word_addr == source_aligned_addr);
-    wire [7:0] source_byte = source_word_data[src_addr[1:0] * 8 +: 8];
+    wire [7:0] source_byte = source_word_data[src_lane * 8 +: 8];
     wire [3:0] mask_after_byte = remaining_mask & ~(4'b0001 << byte_lane);
     wire patch_last = remaining_mask == (4'b0001 << byte_lane);
-    wire [31:0] patched_word = {
-        byte_lane == 2'd3 ? source_byte : instruction[31:24],
-        byte_lane == 2'd2 ? source_byte : instruction[23:16],
-        byte_lane == 2'd1 ? source_byte : instruction[15:8],
-        byte_lane == 2'd0 ? source_byte : instruction[7:0]
+
+    // 目标 word pointer 低 4 位是写入槽。距离 d 引用 d+1 个 word 之前。
+    // 发生 16 槽回卷时只将 64-byte block 高地址减 1。
+    wire [4:0] reference_back = {1'b0, header[7:4]} + 5'd1;
+    wire [4:0] dst_slot_ext = {1'b0, dst_word_addr[3:0]};
+    wire reference_wrap = dst_slot_ext < reference_back;
+    wire [3:0] reference_slot = dst_word_addr[3:0] - reference_back[3:0];
+    wire [ADDRESS_WIDTH-7:0] dst_block = dst_word_addr[ADDRESS_WIDTH-3:4];
+    wire [ADDRESS_WIDTH-7:0] reference_block = dst_block - reference_wrap;
+
+    wire [ADDRESS_WIDTH-1:0] source_read_addr = {src_word_addr, 2'b00};
+    wire [ADDRESS_WIDTH-1:0] target_write_addr = {dst_word_addr, 2'b00};
+    wire [ADDRESS_WIDTH-1:0] reference_read_addr = {
+        reference_block, reference_slot, 2'b00
     };
-    wire [31:0] incoming_reference_addr = dst_addr -
-        (({28'd0, source_byte[7:4]} + 32'd1) << 2);
+
+    wire [31:0] source_read_addr_32 = {{(32-ADDRESS_WIDTH){1'b0}}, source_read_addr};
+    wire [31:0] target_write_addr_32 = {{(32-ADDRESS_WIDTH){1'b0}}, target_write_addr};
+    wire [31:0] reference_read_addr_32 = {{(32-ADDRESS_WIDTH){1'b0}}, reference_read_addr};
 
     assign busy = (state != S_IDLE) && (state != S_DONE) && (state != S_ERROR);
-    assign src_addr_value = src_addr;
-    assign dst_addr_value = dst_addr;
+    assign src_addr_value = {{(32-ADDRESS_WIDTH){1'b0}}, src_word_addr, src_lane};
+    assign dst_addr_value = {{(32-ADDRESS_WIDTH){1'b0}}, dst_word_addr, 2'b00};
+
+    // 总线请求期间对应工作指针、头部和指令保持稳定，无需单独寄存 wb_adr/wb_dat。
+    assign wb_adr = (bus_kind == BUS_SOURCE) ? source_read_addr_32 :
+                    (bus_kind == BUS_REF) ? reference_read_addr_32 :
+                    target_write_addr_32;
+    assign wb_we = wb_cyc && (bus_kind == BUS_WRITE);
+    assign wb_dat = wb_we ? instruction : 32'd0;
+    assign wb_sel = 4'b1111;
 
     function [1:0] first_lane;
         input [3:0] mask;
@@ -95,72 +108,53 @@ module delta16_ram_decompressor #(
             state <= S_IDLE;
             bus_kind <= BUS_SOURCE;
             bus_return_state <= S_IDLE;
-            src_addr <= SOURCE_BASE_ADDR;
-            dst_addr <= TARGET_BASE_ADDR;
-            source_word_addr <= 32'd0;
+            src_word_addr <= SOURCE_BASE_ADDR[ADDRESS_WIDTH-1:2];
+            dst_word_addr <= TARGET_BASE_ADDR[ADDRESS_WIDTH-1:2];
+            src_lane <= 2'd0;
             source_word_data <= 32'd0;
             source_word_valid <= 1'b0;
-            seed_lane <= 2'd0;
             header <= 8'd0;
             remaining_mask <= 4'd0;
             byte_lane <= 2'd0;
-            history_count <= 5'd0;
             instruction <= 32'd0;
             done <= 1'b0;
             error <= 1'b0;
             instruction_valid <= 1'b0;
-            wb_adr <= 32'd0;
-            wb_dat <= 32'd0;
-            wb_sel <= 4'b1111;
-            wb_we <= 1'b0;
             wb_cyc <= 1'b0;
         end else begin
             instruction_valid <= 1'b0;
 
-            // MMIO 配置直接写入当前工作指针，不再另存一份基址寄存器。
+            // 软件配置直接写工作指针，不另存起始基址。
             if ((state == S_IDLE) || (state == S_DONE) || (state == S_ERROR)) begin
-                if (cfg_src_we) src_addr <= cfg_src_addr;
-                if (cfg_dst_we) dst_addr <= cfg_dst_addr;
+                if (cfg_src_we) begin
+                    src_word_addr <= cfg_src_addr[ADDRESS_WIDTH-1:2];
+                    src_lane <= 2'd0;
+                    source_word_valid <= 1'b0;
+                end
+                if (cfg_dst_we)
+                    dst_word_addr <= cfg_dst_addr[ADDRESS_WIDTH-1:2];
             end
 
             if (start && ((state == S_IDLE) || (state == S_DONE) ||
                           (state == S_ERROR))) begin
                 done <= 1'b0;
                 error <= 1'b0;
-                if ((SOURCE_BASE_ADDR >= SOURCE_LIMIT_ADDR) ||
-                    (TARGET_BASE_ADDR >= TARGET_LIMIT_ADDR) ||
-                    (SOURCE_LIMIT_ADDR > MEM_BYTES) ||
-                    (TARGET_LIMIT_ADDR > MEM_BYTES) ||
-                    (src_addr < SOURCE_BASE_ADDR) ||
-                    (src_addr >= SOURCE_LIMIT_ADDR) ||
-                    (dst_addr < TARGET_BASE_ADDR) ||
-                    (dst_addr >= TARGET_LIMIT_ADDR) ||
-                    (dst_addr[1:0] != 2'b00) ||
-                    ((SOURCE_BASE_ADDR < TARGET_LIMIT_ADDR) &&
-                     (TARGET_BASE_ADDR < SOURCE_LIMIT_ADDR))) begin
-                    state <= S_ERROR;
-                    error <= 1'b1;
-                end else begin
-                    state <= S_SEED;
-                    bus_kind <= BUS_SOURCE;
-                    bus_return_state <= S_IDLE;
-                    source_word_valid <= 1'b0;
-                    seed_lane <= 2'd0;
-                    header <= 8'd0;
-                    remaining_mask <= 4'd0;
-                    byte_lane <= 2'd0;
-                    history_count <= 5'd0;
-                    instruction <= 32'd0;
-                    wb_cyc <= 1'b0;
-                    wb_we <= 1'b0;
-                end
+                state <= S_SEED;
+                bus_kind <= BUS_SOURCE;
+                bus_return_state <= S_IDLE;
+                source_word_valid <= 1'b0;
+                src_lane <= 2'd0;
+                header <= 8'd0;
+                remaining_mask <= 4'd0;
+                byte_lane <= 2'd0;
+                instruction <= 32'd0;
+                wb_cyc <= 1'b0;
             end else if (state == S_BUS_WAIT) begin
                 if (wb_ack) begin
                     wb_cyc <= 1'b0;
                     case (bus_kind)
                         BUS_SOURCE: begin
                             source_word_data <= wb_rdt;
-                            source_word_addr <= wb_adr;
                             source_word_valid <= 1'b1;
                             state <= bus_return_state;
                         end
@@ -175,9 +169,7 @@ module delta16_ram_decompressor #(
                             end
                         end
                         BUS_WRITE: begin
-                            dst_addr <= dst_addr + 32'd4;
-                            if (history_count < 5'd16)
-                                history_count <= history_count + 1'b1;
+                            dst_word_addr <= dst_word_addr + {{(ADDRESS_WIDTH-3){1'b0}}, 1'b1};
                             instruction_valid <= 1'b1;
                             state <= S_HEADER;
                         end
@@ -189,40 +181,31 @@ module delta16_ram_decompressor #(
                 end
             end else if ((state == S_SEED) || (state == S_HEADER) ||
                          (state == S_PATCH)) begin
-                if ((src_addr < SOURCE_BASE_ADDR) ||
-                    (src_addr >= SOURCE_LIMIT_ADDR) ||
-                    (src_addr >= MEM_BYTES)) begin
-                    state <= S_ERROR;
-                    error <= 1'b1;
-                end else if (!source_word_match) begin
-                    // 压缩源按字节消费，但 RAM 每次读出一个对齐的 32 位字。
-                    wb_adr <= source_aligned_addr;
-                    wb_dat <= 32'd0;
-                    wb_sel <= 4'b1111;
-                    wb_we <= 1'b0;
+                if (!source_word_valid) begin
+                    // RAM 每次读取一个对齐 32-bit word，源流随后按 lane 逐字节消费。
                     wb_cyc <= 1'b1;
                     bus_kind <= BUS_SOURCE;
                     bus_return_state <= state;
                     state <= S_BUS_WAIT;
                 end else begin
-                    src_addr <= src_addr + 32'd1;
-                    if (src_addr[1:0] == 2'd3)
+                    if (src_lane == 2'd3) begin
+                        src_word_addr <= src_word_addr + {{(ADDRESS_WIDTH-3){1'b0}}, 1'b1};
+                        src_lane <= 2'd0;
                         source_word_valid <= 1'b0;
+                    end else begin
+                        src_lane <= src_lane + 1'b1;
+                    end
 
                     case (state)
                         S_SEED: begin
-                            case (seed_lane)
+                            case (src_lane)
                                 2'd0: instruction[7:0] <= source_byte;
                                 2'd1: instruction[15:8] <= source_byte;
                                 2'd2: instruction[23:16] <= source_byte;
                                 2'd3: instruction[31:24] <= source_byte;
                             endcase
-                            if (seed_lane == 2'd3) begin
-                                seed_lane <= 2'd0;
+                            if (src_lane == 2'd3)
                                 state <= S_WRITE;
-                            end else begin
-                                seed_lane <= seed_lane + 1'b1;
-                            end
                         end
                         S_HEADER: begin
                             if (source_byte == 8'hFF) begin
@@ -231,19 +214,12 @@ module delta16_ram_decompressor #(
                             end else begin
                                 header <= source_byte;
                                 if (source_byte[3:0] == 4'b1111) begin
-                                    // 全 4 lane 都会由流中数据覆盖，跳过目标区历史读。
+                                    // 全 4 lane 都被覆盖时跳过目标区历史读取。
                                     instruction <= 32'd0;
                                     remaining_mask <= 4'b1111;
                                     byte_lane <= 2'd0;
                                     state <= S_PATCH;
-                                end else if ({1'b0, source_byte[7:4]} >= history_count) begin
-                                    state <= S_ERROR;
-                                    error <= 1'b1;
                                 end else begin
-                                    wb_adr <= incoming_reference_addr;
-                                    wb_dat <= 32'd0;
-                                    wb_sel <= 4'b1111;
-                                    wb_we <= 1'b0;
                                     wb_cyc <= 1'b1;
                                     bus_kind <= BUS_REF;
                                     state <= S_BUS_WAIT;
@@ -251,7 +227,13 @@ module delta16_ram_decompressor #(
                             end
                         end
                         S_PATCH: begin
-                            instruction <= patched_word;
+                            // 只更新被替换的 byte lane，其他 instruction lane 保持原值。
+                            case (byte_lane)
+                                2'd0: instruction[7:0] <= source_byte;
+                                2'd1: instruction[15:8] <= source_byte;
+                                2'd2: instruction[23:16] <= source_byte;
+                                2'd3: instruction[31:24] <= source_byte;
+                            endcase
                             remaining_mask <= mask_after_byte;
                             if (patch_last) begin
                                 state <= S_WRITE;
@@ -266,20 +248,9 @@ module delta16_ram_decompressor #(
                     endcase
                 end
             end else if (state == S_WRITE) begin
-                if ((dst_addr[1:0] != 2'b00) ||
-                    (dst_addr + 32'd4 > TARGET_LIMIT_ADDR) ||
-                    (dst_addr + 32'd4 > MEM_BYTES)) begin
-                    state <= S_ERROR;
-                    error <= 1'b1;
-                end else begin
-                    wb_adr <= dst_addr;
-                    wb_dat <= instruction;
-                    wb_sel <= 4'b1111;
-                    wb_we <= 1'b1;
-                    wb_cyc <= 1'b1;
-                    bus_kind <= BUS_WRITE;
-                    state <= S_BUS_WAIT;
-                end
+                wb_cyc <= 1'b1;
+                bus_kind <= BUS_WRITE;
+                state <= S_BUS_WAIT;
             end
         end
     end

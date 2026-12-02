@@ -4,15 +4,14 @@
 // JTAG 装载期间 CPU 复位；RESUME 后运行 stage-0；软件启动后解压器暂时独占 RAM。
 module servant_compressed_system #(
     parameter [31:0] MEM_BYTES = 32'd16384,
+    parameter integer ADDRESS_WIDTH = 16,
     parameter RAM_INIT_FILE = "",
     parameter RESET_STRATEGY = "MINI",
     parameter WITH_CSR = 0,
     parameter SERV_WIDTH = 1,
     parameter SERV_COMPRESS = 0,
     parameter [31:0] SOURCE_BASE_ADDR = 32'h0000_2000,
-    parameter [31:0] SOURCE_LIMIT_ADDR = 32'h0000_3F00,
-    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0400,
-    parameter [31:0] TARGET_LIMIT_ADDR = 32'h0000_2000
+    parameter [31:0] TARGET_BASE_ADDR = 32'h0000_0400
 ) (
     input wire i_clk,
     input wire i_rst,
@@ -76,12 +75,10 @@ module servant_compressed_system #(
                   decompressor_owner ? decompressor_we : cpu_we;
     wire loader_address_valid = (i_loader_adr < MEM_BYTES) &&
                                 (i_loader_adr[1:0] == 2'b00);
-    wire decompressor_address_valid = (decompressor_adr < MEM_BYTES) &&
-                                      (decompressor_adr[1:0] == 2'b00);
     wire ram_cyc = i_loader_mode ?
                    (i_loader_cyc && loader_address_valid) :
                    decompressor_owner ?
-                   (decompressor_cyc && decompressor_address_valid) : cpu_cyc;
+                   decompressor_cyc : cpu_cyc;
     wire [31:0] ram_rdt;
     wire ram_ack;
 
@@ -146,11 +143,9 @@ module servant_compressed_system #(
     end
 
     delta16_ram_decompressor #(
-        .MEM_BYTES(MEM_BYTES),
+        .ADDRESS_WIDTH(ADDRESS_WIDTH),
         .SOURCE_BASE_ADDR(SOURCE_BASE_ADDR),
-        .SOURCE_LIMIT_ADDR(SOURCE_LIMIT_ADDR),
-        .TARGET_BASE_ADDR(TARGET_BASE_ADDR),
-        .TARGET_LIMIT_ADDR(TARGET_LIMIT_ADDR)
+        .TARGET_BASE_ADDR(TARGET_BASE_ADDR)
     ) decompressor (
         .clk(i_clk), .rst(i_rst), .start(decompressor_start),
         .cfg_src_we(cfg_src_we), .cfg_src_addr(compdec_dat),
