@@ -72,6 +72,8 @@ FuseSoC core 为 `stonechs:compip:servant_compressed:0.1.0`，target `tangnano4k
 
 2026-12-02 MMIO 地址译码优化实测：外层 `servant_mux` 已选择解压器的 `0x60000000..0x7FFFFFFF` 区域，系统内部改为 `compdec_word_adr & 32'h0000_000C` 后比较三个偏移。该改动使解压器层级从 268 降至 253 LUT（120 registers、8 ALU 不变）；整机 P&R 从 936 LUT/656 CLS 降至 870 LUT/614 CLS，49 ALU、462 FF、9/10 BSRAM 不变。P&R 设备和 Gowin 版本同上，生成位流 SHA-256 `ADA58E6AEC6CEED699382A05D7D3AB204E841A8DC7F023B5A7DB261422953D6D`。译码忽略 `[31:4]` 和对齐后的 `[1:0]`，所以寄存器每 16 字节镜像一次；现有地址仍有效，外层窗口没有其他寄存器。Dhrystone 软件启动系统仿真通过（606 个 word 一致），decoder 单测通过。仍有 `TA1132` 警告；该位流未下载或板测。
 
+2026-12-02 评估种子 word-wide 快速装载候选：直接从已缓存的源 `wb_rdt` 整字写入 `instruction`，每次启动省 3 个 seed 字节消费周期。功能回归通过（首条种子 `0x11223344`、首条 patch 后 `0x11AA3344` 正确；Dhrystone 606 个 word 匹配），但解压器 LUT 从 253 增到 283、整机从 870 增到 884，FF/ALU 不变；因 LUT 增加，候选未采用，工作树保留原逐字节 seed RTL。报告副本及日志路径见 `Docs/第二阶段解压器资源优化方案.md`。
+
 
 Gowin Programmer 通道 0 对 `GW1NSR-4C` 执行 SRAM Program and Verify，返回 `Verify success`。USER1 分段写入 stage-0（76 bytes/19 words，`0x0000..0x004B`），随后写入 Delta16 流（1,760 bytes/440 words，`0x2000..0x26DF`）；两个区段分别读回成功，第二次装载后 RESUME。等待 Dhrystone 完成后暂停 SERV 读取 mailbox `0x3FFC`，结果为 `0xA0290B08`，20,000 次自检通过；随后恢复 SERV。只改写 FPGA SRAM 和 SERV RAM，未写 Flash。日志在忽略目录 `build/software_boot/board_program.log`、`board_stage0_load.log`、`board_stream_load.log`、`board_result.log`。物理 TCK 未测量。
 
