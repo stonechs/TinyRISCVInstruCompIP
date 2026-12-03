@@ -174,6 +174,28 @@ def main():
         elapsed = time.perf_counter() - started
         print(f'RESULT: PASS; board elapsed={elapsed:.3f}s; target 10s: {"PASS" if elapsed <= 10 else "MISS"}')
         return 0 if elapsed <= 10 else 2
+    except Exception:
+        # 失败路径保持 CPU，并通过 USER1 诊断别名读取首个 0x3F00 写事务快照。
+        if resumed:
+            try:
+                loader.select_ir(dev, loader.IR_USER1)
+                loader.send_tokens(dev, [loader.control_token(loader.OP_HOLD_SERV)])
+                loader.check_status(dev, True, 'DIAGNOSTIC_HOLD')
+                resumed = False
+            except Exception as exc:
+                print(f'DIAG: unable to hold SERV: {exc}', file=sys.stderr)
+        if 'read' in locals():
+            try:
+                (snapshot,) = read(0x3fec, 1)
+                valid = (snapshot >> 20) & 1
+                sel = (snapshot >> 16) & 0xf
+                ram_byte = (snapshot >> 8) & 0xff
+                cpu_byte = snapshot & 0xff
+                print(f'DIAG write@0x3F00: valid={valid} cpu_data={cpu_byte:02X} '
+                      f'ram_data={ram_byte:02X} sel={sel:X}', file=sys.stderr)
+            except Exception as exc:
+                print(f'DIAG snapshot read failed: {exc}', file=sys.stderr)
+        raise
     finally:
         if resumed:
             try:

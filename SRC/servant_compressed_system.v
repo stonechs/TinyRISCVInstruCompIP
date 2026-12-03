@@ -78,6 +78,25 @@ module servant_compressed_system #(
     wire [31:0] ram_rdt;
     wire ram_ack;
 
+    // 一次性锁存首个 CPU 对诊断字 0x3F00 的写请求，便于 JTAG 读回。
+    // 快照包含 CPU 原始写数据、RAM 侧写数据和 byte select；RESUME 后重新武装。
+    reg snap_valid;
+    reg [7:0] snap_cpu_byte;
+    reg [7:0] snap_ram_byte;
+    reg [3:0] snap_ram_sel;
+    always @(posedge i_clk) begin
+        if (i_rst || (loader_mode_d && !i_loader_mode))
+            snap_valid <= 1'b0;
+        else if (!snap_valid && !i_loader_mode && !decompressor_owner &&
+                 ram_cyc && ram_we && !ram_ack && ram_adr[13:2] == 12'hfc0) begin
+            snap_valid <= 1'b1;
+            snap_cpu_byte <= cpu_dat[7:0];
+            snap_ram_byte <= ram_dat[7:0];
+            snap_ram_sel <= ram_sel;
+        end
+    end
+    wire snap_read = i_loader_mode && !i_loader_we && i_loader_adr == 32'h0000_3fec;
+
     wire [31:0] compdec_adr;
     wire [31:0] compdec_dat;
     wire [3:0] compdec_sel;
@@ -109,7 +128,9 @@ module servant_compressed_system #(
                          {16'd0, status_byte, 8'd0} : 32'd0;
 
     assign o_cpu_reset = i_rst || !cpu_released || i_loader_mode;
-    assign o_loader_rdt = ram_rdt;
+    // 0x3FEC 是只读诊断别名；其余 JTAG 读地址仍直接返回 RAM 数据。
+    assign o_loader_rdt = {ram_rdt[31:21], snap_read ?
+        {snap_valid, snap_ram_sel, snap_ram_byte, snap_cpu_byte} : ram_rdt[20:0]};
     assign o_loader_ack = i_loader_mode && i_loader_cyc ?
                           (!loader_address_valid || ram_ack) : 1'b0;
     assign o_loader_error = i_loader_mode && i_loader_cyc && !loader_address_valid;
