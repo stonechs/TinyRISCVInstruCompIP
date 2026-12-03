@@ -58,6 +58,19 @@ def main():
                     '-nostartfiles', '-Wl,-Ttext=0', '-Wl,--no-relax',
                     str(ROOT / 'software/board_stress.S'), '-o', str(elf)], check=True)
     subprocess.run([str(objcopy), '-O', 'binary', str(elf), str(binary)], check=True)
+    dhry_dir = ROOT / 'software/dhrystone'
+    dhry_elf, dhry_bin = out / 'dhrystone.elf', out / 'dhrystone.bin'
+    subprocess.run([str(gcc), '-std=gnu89', '-DTIME', '-DDHRY_ITERS=10', '-O3',
+                    '-ffreestanding', '-fno-builtin', '-fno-common', '-fno-strict-aliasing',
+                    '-march=rv32i_zicsr', '-mabi=ilp32', '-nostdlib', '-nostartfiles',
+                    '-Wl,--no-relax', f'-Wl,-T,{dhry_dir / "link.ld"}',
+                    *[str(dhry_dir / name) for name in
+                      ('start.S', 'dhry_1.c', 'dhry_2.c', 'runtime_fixed.c')],
+                    '-o', str(dhry_elf)], check=True)
+    subprocess.run([str(objcopy), '-O', 'binary', str(dhry_elf), str(dhry_bin)], check=True)
+    dhry_image = dhry_bin.read_bytes()
+    if len(dhry_image) > 0x3f00:
+        raise ValueError('Dhrystone image overlaps stack and mailbox')
     rng = random.Random(4279)
     patterns = [0, 0xffffffff, 0x55555555, 0xaaaaaaaa]
     patterns += [1 << i for i in range(32)]
@@ -137,6 +150,27 @@ def main():
             i = next(i for i, (a, b) in enumerate(zip(actual, want)) if a != b)
             raise RuntimeError(f'decoder mismatch word {i}: {actual[i]:08x} != {want[i]:08x}')
         print(f'Delta16 masks, distances and wrapping: PASS ({len(want)} words)')
+
+        # The first group has already been checked, so its RAM may be reused.
+        write(0x3ffc, bytes(4))
+        write(0, dhry_image)
+        actual, want = read(0, len(words(dhry_image))), words(dhry_image)
+        if actual != want:
+            i = next(i for i, (a, b) in enumerate(zip(actual, want)) if a != b)
+            raise RuntimeError(f'Dhrystone image mismatch at {4*i:#06x}: {actual[i]:08x} != {want[i]:08x}')
+        loader.select_ir(dev, loader.IR_USER1)
+        loader.send_tokens(dev, [loader.control_token(loader.OP_RESUME_SERV)])
+        loader.check_status(dev, False, 'DHRYSTONE_RESUME')
+        resumed = True
+        time.sleep(args.wait)
+        loader.select_ir(dev, loader.IR_USER1)
+        loader.send_tokens(dev, [loader.control_token(loader.OP_HOLD_SERV)])
+        loader.check_status(dev, True, 'DHRYSTONE_HOLD')
+        resumed = False
+        (dhry_result,) = read(0x3ffc, 1)
+        if dhry_result != 0xd1000000:
+            raise RuntimeError(f'Dhrystone did not pass: mailbox={dhry_result:08X}')
+        print('Dhrystone 10 iterations and GPIO-on command: PASS')
         elapsed = time.perf_counter() - started
         print(f'RESULT: PASS; board elapsed={elapsed:.3f}s; target 10s: {"PASS" if elapsed <= 10 else "MISS"}')
         return 0 if elapsed <= 10 else 2
